@@ -743,7 +743,7 @@ let profileOptionsSig = "";
 function renderProfile(st) {
   const sel = $("#profileSel");
   const list = Array.from(st.people.values()).sort((a, b) => a.name.localeCompare(b.name));
-  if (me && !st.people.has("u:" + me.id)) list.unshift({ ident: "u:" + me.id, name: (profileName(me.id) || "Yo") });
+  profiles.forEach((x) => { if (!st.people.has("u:" + x.id)) list.push({ ident: "u:" + x.id, name: x.name }); });
   const sig = list.map((p) => p.ident + p.name).join("|");
   if (sig !== profileOptionsSig) {
     profileOptionsSig = sig; sel.textContent = "";
@@ -756,11 +756,7 @@ function renderProfile(st) {
   head.textContent = ""; tiles.textContent = ""; dbox.textContent = ""; rbox.textContent = "";
   const p = st.people.get(profileIdent);
   const prof = profileIdent && profileIdent.indexOf("u:") === 0 ? profiles.find((x) => x.id === profileIdent.slice(2)) : null;
-  const row = el("div", "userbox");
-  const img = el("img", "avatar big"); img.alt = "";
-  if (prof && safeImg(prof.avatar_url)) { img.src = safeImg(prof.avatar_url); row.appendChild(img); }
-  row.appendChild(el("span", "uname", (prof && prof.name) || (p && p.name) || ""));
-  head.appendChild(row);
+  head.appendChild(profileCard(prof, (prof && prof.name) || (p && p.name) || ""));
   if (!p) { rbox.appendChild(el("p", "note", "Este jugador todavía no tiene duelos.")); dbox.appendChild(el("p", "note", "Sin mazos todavía.")); return; }
 
   const t = el("div", "tiles");
@@ -776,6 +772,101 @@ function renderProfile(st) {
   const mine = duels.filter((d) => (d.duel_players || []).some((x) => (x.user_id ? "u:" + x.user_id : "n:" + key(x.player_name)) === profileIdent)).slice(0, 10);
   const ul = el("ul", "log"); mine.forEach((d) => ul.appendChild(duelItem(d))); rbox.appendChild(ul);
 }
+
+/* ---------- tarjeta de perfil y edicion ---------- */
+function profileCard(prof, name) {
+  const card = el("div", "pcard");
+  if (prof && prof.color) card.style.borderColor = prof.color;
+  if (prof && safeImg(prof.background)) { const bg = el("img", "bg"); bg.src = safeImg(prof.background); bg.alt = ""; bg.onerror = () => bg.remove(); card.appendChild(bg); }
+  const inner = el("div", "pinner");
+  const face = el("span", "face xl", Array.from(name || "?")[0].toUpperCase());
+  if (prof && prof.color) face.style.borderColor = prof.color;
+  if (prof && safeImg(prof.avatar_url)) { const img = el("img"); img.src = safeImg(prof.avatar_url); img.alt = ""; img.onerror = () => img.remove(); face.appendChild(img); }
+  inner.appendChild(face);
+  const who = el("div", "pwho");
+  const title = el("b", null, name); if (prof && prof.color) title.style.color = prof.color; who.appendChild(title);
+  if (prof && prof.bio) who.appendChild(el("p", null, prof.bio));
+  if (prof && prof.fav_deck) who.appendChild(el("span", null, "Mazo favorito: " + prof.fav_deck));
+  if (prof && me && prof.id === me.id) {
+    const edit = el("button", "small", "Editar mi perfil"); edit.type = "button"; edit.addEventListener("click", () => openProfile(prof)); who.appendChild(edit);
+  }
+  inner.appendChild(who);
+  if (prof && prof.fav_card) {
+    const fav = el("figure", "fav"); const pic = el("img"); pic.alt = ""; pic.onerror = () => pic.remove(); fav.appendChild(pic);
+    fav.appendChild(el("figcaption", null, prof.fav_card_name));
+    cardImage(Number(prof.fav_card)).then((url) => { if (url) pic.src = url; else pic.remove(); });
+    inner.appendChild(fav);
+  }
+  card.appendChild(inner);
+  return card;
+}
+
+let draft = null;          // cambios del perfil sin guardar
+function pfMsg(text, kind) { const m = $("#pfStatus"); m.textContent = text || ""; m.className = "status" + (kind ? " " + kind : ""); }
+function drawDraft() {
+  $("#pfCardName").textContent = draft.fav_card ? "Elegida: " + draft.fav_card_name : "Ninguna";
+  $("#pfCardArt").disabled = !draft.fav_card;
+  const prev = $("#pfPreview"); prev.hidden = !draft.background; if (draft.background) prev.src = draft.background;
+}
+function openProfile(prof) {
+  draft = { fav_card: prof.fav_card || null, fav_card_name: prof.fav_card_name || "", background: prof.background || "" };
+  $("#pfForm").reset(); $("#pfFound").textContent = ""; pfMsg("");
+  $("#pfName").value = prof.name; $("#pfBio").value = prof.bio || ""; $("#pfDeck").value = prof.fav_deck || ""; $("#pfColor").value = prof.color || "#5ab6f2";
+  const dl = $("#pfDecks"); dl.textContent = "";
+  Array.from(compute().decks.values()).forEach((d) => { const o = el("option"); o.value = d.name; dl.appendChild(o); });
+  drawDraft(); $("#pfDlg").showModal();
+}
+async function searchFav() {
+  const q = clean($("#pfCard").value), box = $("#pfFound"); if (!q) return;
+  box.textContent = ""; pfMsg("Buscando…");
+  try {
+    const r = await fetch("https://db.ygoprodeck.com/api/v7/cardinfo.php?num=12&offset=0&fname=" + encodeURIComponent(q));
+    const cards = r.ok ? (await r.json()).data || [] : [];
+    pfMsg(cards.length ? "" : "No encontré cartas con ese nombre.");
+    cards.forEach((c) => {
+      const id = c.card_images[0].id;
+      const b = el("button", "dk-card", c.name); b.type = "button"; b.title = c.name; box.appendChild(b);
+      cardImage(id).then((url) => { if (!url) return; const img = el("img"); img.src = url; img.alt = c.name; b.appendChild(img); });
+      b.addEventListener("click", () => { draft.fav_card = id; draft.fav_card_name = c.name; box.textContent = ""; drawDraft(); });
+    });
+  } catch (e) { pfMsg("No se pudo buscar: " + e.message, "err"); }
+}
+/* Fondo propio: se recorta a lo ancho y se guarda en la carpeta del usuario (nadie mas puede escribir ahi). */
+async function uploadBackground(file) {
+  pfMsg("Subiendo…");
+  try {
+    const bmp = await createImageBitmap(file), c = el("canvas"); c.width = 1200; c.height = 400;
+    const scale = Math.max(c.width / bmp.width, c.height / bmp.height);
+    c.getContext("2d").drawImage(bmp, (c.width - bmp.width * scale) / 2, (c.height - bmp.height * scale) / 2, bmp.width * scale, bmp.height * scale);
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.8));
+    const path = me.id + "/fondo.jpg";
+    const r = await sb.storage.from("perfiles").upload(path, blob, { upsert: true, contentType: "image/jpeg" });
+    if (r.error) throw r.error;
+    draft.background = sb.storage.from("perfiles").getPublicUrl(path).data.publicUrl + "?v=" + Date.now();
+    drawDraft(); pfMsg("Fondo cargado. Tocá Guardar.", "ok");
+  } catch (e) { pfMsg("No se pudo subir: " + e.message + ". ¿Corriste perfil.sql?", "err"); }
+}
+$("#pfClose").addEventListener("click", () => $("#pfDlg").close());
+$("#pfSearch").addEventListener("click", searchFav);
+$("#pfCard").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchFav(); } });
+$("#pfNoCard").addEventListener("click", () => { draft.fav_card = null; draft.fav_card_name = ""; drawDraft(); });
+$("#pfFile").addEventListener("change", (e) => { if (e.target.files[0]) uploadBackground(e.target.files[0]); });
+$("#pfCardArt").addEventListener("click", async () => {
+  pfMsg("Cargando el arte…");
+  const url = await fetchArt(draft.fav_card, "cards_cropped", "a" + draft.fav_card);
+  if (!url) return pfMsg("No se pudo traer el arte de esa carta.", "err");
+  draft.background = url; drawDraft(); pfMsg("Listo. Tocá Guardar.", "ok");
+});
+$("#pfNoBg").addEventListener("click", () => { draft.background = ""; drawDraft(); });
+$("#pfForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = clean($("#pfName").value);
+  if (!name) return pfMsg("Poné un nombre.", "err");
+  if (profiles.some((p) => p.id !== me.id && key(p.name) === key(name))) return pfMsg("Ya hay alguien con ese nombre.", "err");
+  const r = await sb.from("profiles").update(Object.assign({ name: name, bio: clean($("#pfBio").value), fav_deck: clean($("#pfDeck").value), color: $("#pfColor").value }, draft)).eq("id", me.id);
+  if (r.error) return pfMsg("No se pudo guardar. ¿Corriste perfil.sql? (" + r.error.message + ")", "err");
+  $("#pfDlg").close(); profileOptionsSig = ""; await load(); showMyHeader();
+});
 
 function renderDecks(st) {
   const box = $("#d-list"); box.textContent = "";

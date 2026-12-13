@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <div class="topbar">
@@ -234,6 +234,31 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=11"></script>
+<dialog id="pfDlg" aria-labelledby="pfTitle">
+  <div class="dk-head"><h2 id="pfTitle">Editar mi perfil</h2><button class="small" type="button" id="pfClose">Cerrar</button></div>
+  <form id="pfForm">
+    <div class="row2">
+      <label class="f" for="pfName">Apodo<input type="text" id="pfName" maxlength="30"></label>
+      <label class="f" for="pfDeck">Mazo favorito<input type="text" id="pfDeck" maxlength="40" list="pfDecks"></label>
+    </div>
+    <datalist id="pfDecks"></datalist>
+    <label class="f" for="pfBio">Frase<input type="text" id="pfBio" maxlength="160" placeholder="Ej: Siempre tengo el Ash"></label>
+    <label class="f" for="pfColor">Color<input type="color" id="pfColor"></label>
+    <fieldset><legend>Carta favorita</legend>
+      <div class="actions"><input type="text" id="pfCard" placeholder="Nombre en inglés" aria-label="Buscar carta favorita"><button type="button" id="pfSearch">Buscar</button><button type="button" id="pfNoCard">Quitar</button></div>
+      <p class="note" id="pfCardName"></p>
+      <div class="dk-cards" id="pfFound"></div>
+    </fieldset>
+    <fieldset><legend>Fondo</legend>
+      <img id="pfPreview" alt="Vista del fondo" hidden>
+      <label class="f" for="pfFile">Subir una imagen<input type="file" id="pfFile" accept="image/*"></label>
+      <div class="actions"><button type="button" id="pfCardArt">Usar el arte de mi carta favorita</button><button type="button" id="pfNoBg">Quitar fondo</button></div>
+    </fieldset>
+    <div class="actions"><button class="primary" type="submit">Guardar</button></div>
+    <p class="status" id="pfStatus" role="status"></p>
+  </form>
+</dialog>
+
+<script type="module" src="app.js?v=12"></script>
 </body>
 </html>
