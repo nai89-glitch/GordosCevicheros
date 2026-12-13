@@ -1,0 +1,879 @@
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
+
+/* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
+const SUPABASE_URL = "https://oskbyasvqhqvcktnuboa.supabase.co";        // Supabase > Project Settings > API > Project URL
+const SUPABASE_ANON_KEY = "sb_publishable_N71m6zTt77MEU7oq__ifsg_xjTonbMM";   // Supabase > Project Settings > API > anon public key
+const DISCORD_WEBHOOK = "";               // Opcional. Dejala vacía ("") para no avisar a Discord.
+/* ====================================================================== */
+
+const configured = !SUPABASE_URL.includes("PEGAR") && !SUPABASE_ANON_KEY.includes("PEGAR");
+const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+const $ = (s) => document.querySelector(s);
+function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
+const key = (s) => clean(s).toLowerCase();
+const pct = (w, n) => (n ? Math.round((w / n) * 100) : 0);
+function fmtDate(iso) {
+  try { return new Date(iso).toLocaleString("es-UY", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
+  catch (e) { return ""; }
+}
+function safeImg(url) { return typeof url === "string" && url.indexOf("https://") === 0 ? url : ""; }
+
+let session = null, me = null;
+let profiles = [], duels = [], rooms = [], votes = [];
+let view = "general", profileIdent = null, armed = null, armTimer = null, prefilled = false;
+
+function banner(msg) { const b = $("#banner"); b.textContent = msg || ""; b.hidden = !msg; }
+function setStatus(msg, kind) { const s = $("#status"); s.textContent = msg || ""; s.className = "status" + (kind ? " " + kind : ""); }
+function pageUrl() { return location.href.split("#")[0]; }
+
+/* ---------- estadísticas ---------- */
+function compute() {
+  const pm = {}; profiles.forEach((p) => { pm[p.id] = p; });
+  const people = new Map(), decks = new Map(), formats = new Map(), pairs = new Map();
+  const idOf = (pl) => (pl.user_id ? "u:" + pl.user_id : "n:" + key(pl.player_name));
+  const nameOf = (pl) => (pl.user_id && pm[pl.user_id] ? pm[pl.user_id].name : pl.player_name);
+  duels.forEach((d) => {
+    const fk = key(d.format);
+    if (fk) { const f = formats.get(fk) || { name: clean(d.format), n: 0 }; f.n++; formats.set(fk, f); }
+    const sides = { a: [], b: [] };
+    (d.duel_players || []).forEach((pl) => {
+      const id = idOf(pl);
+      if (sides[pl.side]) sides[pl.side].push({ id: id, name: nameOf(pl) });
+      const res = d.winner === "draw" ? "d" : d.winner === pl.side ? "w" : "l";
+      let p = people.get(id);
+      if (!p) { p = { ident: id, name: nameOf(pl), userId: pl.user_id, n: 0, w: 0, l: 0, d: 0, decks: new Map() }; people.set(id, p); }
+      p.n++; p[res]++;
+      const dk = key(pl.deck);
+      if (dk) {
+        [p.decks, decks].forEach((m) => {
+          const e = m.get(dk) || { name: clean(pl.deck), n: 0, w: 0, l: 0, d: 0 };
+          e.n++; e[res]++; m.set(dk, e);
+        });
+      }
+    });
+    if (d.kind === "tag") {
+      ["a", "b"].forEach((side) => {
+        if (sides[side].length !== 2) return;
+        const two = sides[side].slice().sort((x, y) => (x.id < y.id ? -1 : 1));
+        const pk = two[0].id + "|" + two[1].id;
+        const e = pairs.get(pk) || { name: two[0].name + " + " + two[1].name, n: 0, w: 0 };
+        e.n++;
+        if (d.winner === side) e.w++;
+        pairs.set(pk, e);
+      });
+    }
+  });
+  return { people: people, decks: decks, formats: formats, pairs: pairs, pm: pm };
+}
+
+function table(headers, rows) {
+  const wrap = el("div", "scroll-x"), t = el("table"), thead = el("thead"), hr = el("tr");
+  headers.forEach((h) => { const th = el("th", null, h); th.scope = "col"; hr.appendChild(th); });
+  thead.appendChild(hr); t.appendChild(thead);
+  const tb = el("tbody"); rows.forEach((r) => tb.appendChild(r)); t.appendChild(tb); wrap.appendChild(t);
+  return wrap;
+}
+function emptyMsg(title, text) {
+  const e = el("div", "empty"); e.appendChild(el("strong", null, title));
+  if (text) e.appendChild(el("p", "note", text)); return e;
+}
+function cell(text, cls) { return el("td", cls || null, String(text)); }
+
+function voteTotals() {
+  const m = new Map();
+  votes.forEach((v) => {
+    const e = m.get(v.deck_key) || { up: 0, down: 0, mine: 0 };
+    if (v.value === 1) e.up++; else e.down++;
+    if (me && v.user_id === me.id) e.mine = v.value;
+    m.set(v.deck_key, e);
+  });
+  return m;
+}
+
+/* ---------- imagenes de los mazos ----------
+   Cada imagen se baja UNA vez de YGOPRODeck y se guarda en Supabase (bucket "cartas"),
+   porque ellos no permiten enlazar sus imagenes directamente. */
+const ART_BUCKET = "cartas";
+const art = new Map();               // mazo -> direccion de la imagen ("" = no hay)
+const artBusy = new Set();
+let artQueue = Promise.resolve();
+const artId = (name) => norm(name).replace(/[^a-z0-9]/g, (c) => "-" + c.codePointAt(0).toString(16)) || "mazo";
+const artUrl = (id) => sb.storage.from(ART_BUCKET).getPublicUrl(id + ".jpg").data.publicUrl;
+const exists = (url) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(true); i.onerror = () => ok(false); i.src = url; });
+
+async function findCard(name) {
+  for (const param of ["archetype", "fname"]) {
+    const r = await fetch("https://db.ygoprodeck.com/api/v7/cardinfo.php?" + param + "=" + encodeURIComponent(name));
+    if (!r.ok) continue;
+    const cards = (await r.json()).data || [];
+    // El monstruo con mas ATK que lleve el nombre del mazo suele ser la "cara" del mazo.
+    const score = (c) => (/Monster/.test(c.type) ? 20000 : 0) + (norm(c.name).includes(norm(name)) ? 10000 : 0) + (c.atk || 0);
+    cards.sort((a, b) => score(b) - score(a));
+    if (cards.length) return cards[0].card_images[0].image_url_cropped;
+  }
+  return "";
+}
+async function saveArt(id, blob) {
+  const r = await sb.storage.from(ART_BUCKET).upload(id + ".jpg", blob, { upsert: true, contentType: blob.type, cacheControl: "3600" });
+  if (r.error) throw r.error;
+  return artUrl(id) + "?v=" + Date.now();
+}
+function paintArt(box, name) {
+  const url = art.get(artId(name));
+  box.textContent = "";
+  if (url) { const i = el("img"); i.src = url; i.alt = "Carta de " + name; box.appendChild(i); }
+  else box.textContent = clean(name).slice(0, 2).toUpperCase();
+}
+function repaint() { renderPie(compute()); }
+function loadArt(name) {
+  const id = artId(name);
+  if (art.has(id) || artBusy.has(id)) return;
+  artBusy.add(id);
+  artQueue = artQueue.then(async () => {
+    let url = "";
+    try {
+      if (await exists(artUrl(id))) url = artUrl(id);
+      else {
+        const src = await findCard(name);
+        if (src) { const img = await fetch(src); if (img.ok) url = await saveArt(id, await img.blob()); }
+      }
+    } catch (e) { console.warn("Sin imagen para " + name, e); }
+    if (!art.get(id)) art.set(id, url);
+    artBusy.delete(id); repaint();
+  });
+}
+/* Recorta al centro y achica la imagen que sube el usuario. */
+async function squareJpeg(file) {
+  const bmp = await createImageBitmap(file), side = Math.min(bmp.width, bmp.height);
+  const c = el("canvas"); c.width = c.height = 400;
+  c.getContext("2d").drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 400, 400);
+  return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+}
+/* Grafico circular: cada porcion es un mazo, del tamaño de las veces que se jugo. */
+const SVGNS = "http://www.w3.org/2000/svg";
+const PIE_COLORS = ["#603cba", "#1f6fb2", "#0f8a72", "#a8481f", "#9c2f6b", "#5c6b1e", "#8a6a12", "#3f4f6b"];
+function svg(tag, attrs) { const n = document.createElementNS(SVGNS, tag); Object.keys(attrs || {}).forEach((k) => n.setAttribute(k, attrs[k])); return n; }
+
+/* Forma de una porcion (from y to van de 0 a 1) y el cuadrado que la cubre. */
+function slice(from, to) {
+  const R = 100, pt = (f) => [100 + R * Math.sin(f * 2 * Math.PI), 100 - R * Math.cos(f * 2 * Math.PI)];
+  if (to - from > 0.999) return { d: "M100 0A100 100 0 1 1 99.99 0Z", x: 0, y: 0, side: 200 };
+  const p1 = pt(from), p2 = pt(to);
+  const pts = [[100, 100], p1, p2].concat([0, 0.25, 0.5, 0.75].filter((f) => f > from && f < to).map(pt));
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const side = Math.max(x1 - x0, y1 - y0);
+  return { d: "M100 100L" + p1.join(" ") + "A100 100 0 " + (to - from > 0.5 ? 1 : 0) + " 1 " + p2.join(" ") + "Z",
+    x: (x0 + x1 - side) / 2, y: (y0 + y1 - side) / 2, side: side };
+}
+function legendItem(d, color, canChange) {
+  const li = el("li");
+  const face = el("div", "art"); face.style.background = color;
+  if (canChange) paintArt(face, d.name);
+  li.appendChild(face);
+  const info = el("div", "info");
+  info.appendChild(el("b", null, d.name + " - " + d.n));
+  info.appendChild(el("span", null, "Jugado " + d.n + (d.n === 1 ? " vez" : " veces") + " · ganó " + d.w + " (" + pct(d.w, d.n) + "%)"));
+  if (canChange) {
+    const lab = el("label", null, "Cambiar imagen"), file = el("input"); file.type = "file"; file.accept = "image/*";
+    file.addEventListener("change", async () => {
+      if (!file.files[0]) return;
+      try { art.set(artId(d.name), await saveArt(artId(d.name), await squareJpeg(file.files[0]))); repaint(); banner(""); }
+      catch (e) { banner("No se pudo guardar la imagen: " + e.message + ". Revisá que corriste cartas.sql."); }
+    });
+    lab.appendChild(file); info.appendChild(lab);
+  }
+  li.appendChild(info);
+  return li;
+}
+/* Un grafico por cada formato. Con dos o mas formatos se agrega ademas el total. */
+function renderPie(st) {
+  const box = $("#g-decks"); box.textContent = "";
+  if (!duels.length) return;
+  if (!st.decks.size) { box.appendChild(el("p", "note", "Anotá el mazo en cada duelo y acá se arma el gráfico.")); return; }
+  const groups = new Map();
+  duels.forEach((d) => {
+    const fk = key(d.format);
+    let g = groups.get(fk);
+    if (!g) { g = { name: clean(d.format) || "Sin formato", duels: 0, decks: new Map() }; groups.set(fk, g); }
+    g.duels++;
+    (d.duel_players || []).forEach((pl) => {
+      const dk = key(pl.deck);
+      if (!dk) return;
+      const e = g.decks.get(dk) || { name: st.decks.get(dk).name, n: 0, w: 0 };
+      e.n++;
+      if (d.winner === pl.side) e.w++;
+      g.decks.set(dk, e);
+    });
+  });
+  const list = Array.from(groups.values()).filter((g) => g.decks.size).sort((a, b) => b.duels - a.duels);
+  if (list.length > 1) list.push({ name: "Todos los formatos", duels: duels.length, decks: st.decks });
+  list.forEach((g, i) => {
+    const block = el("div", "pie-block");
+    block.appendChild(el("h3", "pie-title", g.name + " · " + g.duels + (g.duels === 1 ? " duelo" : " duelos")));
+    block.appendChild(buildPie(g.decks, "f" + i, g.name));
+    box.appendChild(block);
+  });
+}
+function buildPie(decks, uid, title) {
+  const all = Array.from(decks.values()).sort((a, b) => (b.n - a.n) || (b.w - a.w));
+  const top = all.slice(0, 7), rest = all.slice(7);
+  if (rest.length) top.push(rest.reduce((o, d) => ({ name: o.name, n: o.n + d.n, w: o.w + d.w, others: true }), { name: "Otros", n: 0, w: 0, others: true }));
+  const total = top.reduce((sum, d) => sum + d.n, 0);
+
+  const chart = svg("svg", { viewBox: "-3 -3 206 206", class: "pie", role: "img", "aria-label": "Veces que se jugó cada mazo en " + title });
+  const legend = el("ul", "legend");
+  let from = 0;
+  top.forEach((d, i) => {
+    const to = from + d.n / total, sh = slice(from, to), color = PIE_COLORS[i % PIE_COLORS.length];
+    from = to;
+    const g = svg("g"), tip = svg("title");
+    tip.textContent = d.name + ": jugado " + d.n + ", ganó " + d.w;
+    g.appendChild(tip);
+    g.appendChild(svg("path", { d: sh.d, fill: color }));
+    const url = d.others ? "" : art.get(artId(d.name));
+    if (url) {
+      const clip = svg("clipPath", { id: "porcion-" + uid + "-" + i }); clip.appendChild(svg("path", { d: sh.d })); g.appendChild(clip);
+      g.appendChild(svg("image", { href: url, x: sh.x, y: sh.y, width: sh.side, height: sh.side, preserveAspectRatio: "xMidYMid slice", "clip-path": "url(#porcion-" + uid + "-" + i + ")" }));
+    }
+    g.appendChild(svg("path", { d: sh.d, fill: "none", stroke: "#fff", "stroke-width": 1.5, "stroke-linejoin": "round" }));
+    chart.appendChild(g);
+    legend.appendChild(legendItem(d, color, !d.others));
+    if (!d.others) loadArt(d.name);
+  });
+  chart.appendChild(svg("circle", { cx: 100, cy: 100, r: 101, fill: "none", stroke: "#fff", "stroke-width": 3 }));
+  const wrap = el("div", "pie-wrap"); wrap.appendChild(legend); wrap.appendChild(chart);
+  return wrap;
+}
+
+/* ---------- vistas ---------- */
+function renderGeneral(st) {
+  const tiles = $("#g-tiles"); tiles.textContent = "";
+  if (!duels.length) {
+    tiles.appendChild(emptyMsg("Todavía no hay duelos", "Cuando se guarde el primero aparecen acá las estadísticas."));
+    ["#g-formats", "#g-rank", "#g-decks", "#g-pairs"].forEach((s) => { $(s).textContent = ""; });
+    return;
+  }
+  const t = el("div", "tiles");
+  [[duels.length, "Duelos"], [st.people.size, "Jugadores"], [st.decks.size, "Mazos distintos"],
+   [duels.filter((d) => d.kind !== "1v1").length, "En equipo"]].forEach((x) => {
+    const tile = el("div", "tile"); tile.appendChild(el("b", null, String(x[0]))); tile.appendChild(el("span", null, x[1])); t.appendChild(tile);
+  });
+  tiles.appendChild(t);
+
+  const fbox = $("#g-formats"); fbox.textContent = "";
+  const fm = Array.from(st.formats.values()).sort((a, b) => b.n - a.n);
+  if (fm.length) {
+    fbox.appendChild(table(["Formato", "Duelos"], fm.slice(0, 6).map((f) => { const tr = el("tr"); tr.appendChild(cell(f.name, "name")); tr.appendChild(cell(f.n)); return tr; })));
+  }
+
+  const rank = $("#g-rank"); rank.textContent = "";
+  const players = Array.from(st.people.values()).sort((a, b) => (b.w - a.w) || (pct(b.w, b.n) - pct(a.w, a.n)) || (b.n - a.n));
+  rank.appendChild(table(["Jugador", "PJ", "G", "P", "E", "% G"], players.map((p, i) => {
+    const tr = el("tr", i === 0 ? "first" : "");
+    const c0 = el("td", "name"); c0.appendChild(el("span", "pos", String(i + 1))); c0.appendChild(document.createTextNode(p.name)); tr.appendChild(c0);
+    tr.appendChild(cell(p.n)); tr.appendChild(cell(p.w)); tr.appendChild(cell(p.l)); tr.appendChild(cell(p.d)); tr.appendChild(cell(pct(p.w, p.n) + "%"));
+    return tr;
+  })));
+
+  renderPie(st);
+
+  const pbox = $("#g-pairs"); pbox.textContent = "";
+  const ps = Array.from(st.pairs.values()).sort((a, b) => (b.w - a.w) || (pct(b.w, b.n) - pct(a.w, a.n)) || (b.n - a.n)).slice(0, 8);
+  if (!ps.length) pbox.appendChild(el("p", "note", "Todavía no hay duelos Tag."));
+  else pbox.appendChild(table(["Pareja", "PJ", "G", "% G"], ps.map((d) => { const tr = el("tr"); tr.appendChild(cell(d.name, "name")); tr.appendChild(cell(d.n)); tr.appendChild(cell(d.w)); tr.appendChild(cell(pct(d.w, d.n) + "%")); return tr; })));
+}
+
+function sideLabel(d, side) {
+  return (d.duel_players || []).filter((p) => p.side === side).map((p) => {
+    const name = p.user_id && profileName(p.user_id) ? profileName(p.user_id) : p.player_name;
+    return p.deck ? name + " (" + p.deck + ")" : name;
+  }).join(" + ");
+}
+function sideNames(d, side) {
+  return (d.duel_players || []).filter((p) => p.side === side).map((p) => (p.user_id && profileName(p.user_id)) || p.player_name).join(" + ");
+}
+function profileName(id) { const p = profiles.find((x) => x.id === id); return p ? p.name : ""; }
+
+function duelItem(d) {
+  const li = el("li");
+  const vs = el("div", "vs");
+  vs.appendChild(el("b", d.winner === "a" ? "w" : d.winner === "b" ? "l" : "", sideLabel(d, "a")));
+  vs.appendChild(el("span", "x", "vs"));
+  vs.appendChild(el("b", d.winner === "b" ? "w" : d.winner === "a" ? "l" : "", sideLabel(d, "b")));
+  li.appendChild(vs);
+  const meta = el("div", "meta");
+  if (d.winner === "draw") meta.appendChild(el("span", "tag", "Empate")); else meta.appendChild(el("span", null, "Ganó " + sideNames(d, d.winner)));
+  if (KINDS[d.kind] && d.kind !== "1v1") meta.appendChild(el("span", "tag", KINDS[d.kind].tag));
+  if (d.format) meta.appendChild(el("span", null, d.format));
+  if (d.platform) meta.appendChild(el("span", null, d.platform));
+  meta.appendChild(el("span", null, fmtDate(d.created_at)));
+  if (d.finished_at) meta.appendChild(el("span", null, "Duró " + elapsed(d.created_at, d.finished_at)));
+  const by = profileName(d.created_by); if (by) meta.appendChild(el("span", null, "Anotó " + by));
+  li.appendChild(meta);
+  if (d.note) li.appendChild(el("div", "meta", d.note));
+
+  const confs = d.confirmations || [];
+  const mine = me && confs.some((c) => c.user_id === me.id);
+  const tools = el("div", "tools");
+  const names = confs.map((c) => profileName(c.user_id)).filter(Boolean);
+  tools.appendChild(el("span", "meta", names.length ? "Lo vieron: " + names.join(", ") : "Nadie lo confirmó todavía"));
+  const cb = el("button", "small" + (mine ? " on" : ""), mine ? "Quitar mi confirmación" : "Confirmar (lo vi)"); cb.type = "button";
+  cb.addEventListener("click", () => toggleConfirm(d.id, mine, cb));
+  tools.appendChild(cb);
+  if (me && d.created_by === me.id) {
+    const del = el("button", "small", armed === d.id ? "¿Seguro? Tocá de nuevo" : "Borrar"); del.type = "button";
+    del.addEventListener("click", () => {
+      if (armed !== d.id) {
+        armed = d.id; del.textContent = "¿Seguro? Tocá de nuevo";
+        clearTimeout(armTimer); armTimer = setTimeout(() => { armed = null; del.textContent = "Borrar"; }, 4000); return;
+      }
+      armed = null; clearTimeout(armTimer); removeDuel(d.id);
+    });
+    tools.appendChild(del);
+  }
+  li.appendChild(deckButtons(d));
+  li.appendChild(tools);
+  return li;
+}
+
+/* ---------- listas de cartas ---------- */
+const cardCount = (l) => (l ? l.main.length + l.extra.length + l.side.length : 0);
+
+function parseYdk(text) {
+  const out = { main: [], extra: [], side: [] };
+  let part = null;
+  text.split(/\r?\n/).forEach((line) => {
+    const t = line.trim().toLowerCase();
+    if (t === "#main") part = "main";
+    else if (t === "#extra") part = "extra";
+    else if (t === "!side") part = "side";
+    else if (part && /^\d+$/.test(t) && Number(t) > 0) out[part].push(Number(t));
+  });
+  return out;
+}
+/* Codigo de Omega: base64 de datos comprimidos (deflate): cantidad main+extra, cantidad side y los numeros de carta. */
+async function parseOmega(code) {
+  const bin = Uint8Array.from(atob(code.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+  const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  const buf = new Uint8Array(await new Response(stream).arrayBuffer());
+  const nMain = buf[0], nSide = buf[1];
+  if (buf.length !== 2 + 4 * (nMain + nSide)) throw new Error("formato");
+  const view = new DataView(buf.buffer), ids = [];
+  for (let i = 0; i < nMain + nSide; i++) ids.push(view.getUint32(2 + 4 * i, true));
+  return { main: ids.slice(0, nMain), extra: [], side: ids.slice(nMain) };
+}
+async function parseDeck(text) {
+  let list;
+  try { list = /#main/i.test(text) ? parseYdk(text) : await parseOmega(text); }
+  catch (e) { throw new Error("No entendí la lista. Probá con el archivo .ydk."); }
+  const n = cardCount(list);
+  if (!n || n > 120) throw new Error("La lista tiene " + n + " cartas. Revisá que sea un mazo.");
+  return list;
+}
+
+/* Nombres y tipos de las cartas (YGOPRODeck), guardados en el navegador. */
+let cardInfo = {};
+try { cardInfo = JSON.parse(localStorage.getItem("gc-cartas")) || {}; } catch (e) {}
+async function fetchCards(ids) {
+  if (!ids.length) return;
+  const r = await fetch("https://db.ygoprodeck.com/api/v7/cardinfo.php?id=" + ids.join(","));
+  if (r.status === 400 && ids.length > 1) { // una carta desconocida hace fallar el pedido: se parte en dos
+    await fetchCards(ids.slice(0, ids.length >> 1)); await fetchCards(ids.slice(ids.length >> 1)); return;
+  }
+  if (!r.ok) return;
+  ((await r.json()).data || []).forEach((c) => {
+    (c.card_images || []).forEach((im) => { cardInfo[im.id] = { name: c.name, extra: /Fusion|Synchro|XYZ|Link/i.test(c.type), img: im.image_url_small }; });
+  });
+}
+/* Cada carta se baja una sola vez y queda guardada en el bucket "cartas". */
+async function cardImage(id) {
+  const key2 = "c" + id;
+  if (art.has(key2)) return art.get(key2);
+  let url = "";
+  try {
+    if (await exists(artUrl(key2))) url = artUrl(key2);
+    else if (cardInfo[id]) { const r = await fetch(cardInfo[id].img); if (r.ok) url = await saveArt(key2, await r.blob()); }
+  } catch (e) { console.warn("Sin imagen de la carta " + id, e); }
+  art.set(key2, url);
+  return url;
+}
+
+let dkPlayer = null, dkDraw = 0;
+function deckButtons(d) {
+  const box = el("div", "tools");
+  (d.duel_players || []).forEach((p) => {
+    const name = (p.user_id && profileName(p.user_id)) || p.player_name, n = cardCount(p.deck_list);
+    const b = el("button", "small", n ? "Ver mazo de " + name + " (" + n + ")" : "+ Mazo de " + name); b.type = "button";
+    b.addEventListener("click", () => openDeck(p, name));
+    box.appendChild(b);
+  });
+  return box;
+}
+function openDeck(p, name) {
+  dkPlayer = p;
+  $("#dkForm").reset();
+  $("#dkTitle").textContent = "Mazo de " + name;
+  $("#dkName").value = p.deck || "";
+  $("#dkStatus").textContent = ""; $("#dkStatus").className = "status";
+  $("#dkRemove").hidden = !cardCount(p.deck_list);
+  const dl = $("#dkNames"); dl.textContent = "";
+  Array.from(compute().decks.values()).forEach((x) => { const o = el("option"); o.value = x.name; dl.appendChild(o); });
+  drawDeck(p.deck_list);
+  $("#deckDlg").showModal();
+}
+async function drawDeck(list) {
+  const view = $("#dkView"), turn = ++dkDraw;
+  view.textContent = "";
+  if (!cardCount(list)) return;
+  view.appendChild(el("p", "note", "Cargando cartas…"));
+  try { await fetchCards(Array.from(new Set([].concat(list.main, list.extra, list.side))).filter((id) => !cardInfo[id])); } catch (e) {}
+  try { localStorage.setItem("gc-cartas", JSON.stringify(cardInfo)); } catch (e) {}
+  if (turn !== dkDraw) return;
+  view.textContent = "";
+  const isExtra = (id) => cardInfo[id] && cardInfo[id].extra;
+  const parts = [["Main", list.main.filter((id) => !isExtra(id))], ["Extra", list.extra.concat(list.main.filter(isExtra))], ["Side", list.side]];
+  for (const [title, ids] of parts) {
+    if (!ids.length) continue;
+    view.appendChild(el("h3", "dk-sec", title + " · " + ids.length));
+    const grid = el("div", "dk-cards"); view.appendChild(grid);
+    const count = new Map(); ids.forEach((id) => count.set(id, (count.get(id) || 0) + 1));
+    count.forEach((n, id) => {
+      const label = cardInfo[id] ? cardInfo[id].name : "Carta " + id;
+      const c = el("div", "dk-card", label); c.title = label; grid.appendChild(c);
+      if (n > 1) c.appendChild(el("i", null, "x" + n));
+      cardImage(id).then((url) => { if (!url) return; const img = el("img"); img.src = url; img.alt = label; c.insertBefore(img, c.querySelector("i")); });
+    });
+  }
+}
+async function storeDeck(list) {
+  const msg = $("#dkStatus");
+  $("#dkSave").disabled = true; msg.textContent = "Guardando…"; msg.className = "status";
+  const r = await sb.rpc("set_deck", { p_player: dkPlayer.id, p_deck: clean($("#dkName").value), p_list: list });
+  $("#dkSave").disabled = false;
+  if (r.error || !r.data) {
+    msg.textContent = r.error ? "No se pudo guardar. Revisá que corriste actualizar.sql (" + r.error.message + ")" : "Ese duelo ya no existe.";
+    msg.className = "status err"; return;
+  }
+  $("#deckDlg").close();
+  await load();
+}
+$("#dkClose").addEventListener("click", () => $("#deckDlg").close());
+$("#dkFile").addEventListener("change", async (e) => { const f = e.target.files[0]; if (f) $("#dkText").value = (await f.text()).slice(0, 5000); });
+$("#dkRemove").addEventListener("click", () => storeDeck({ main: [], extra: [], side: [] }));
+$("#dkForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("#dkText").value.trim();
+  try { await storeDeck(text ? await parseDeck(text) : null); }
+  catch (err) { $("#dkStatus").textContent = err.message; $("#dkStatus").className = "status err"; }
+});
+
+/* ---------- salas en curso ---------- */
+function elapsed(from, to) {
+  const min = Math.max(0, Math.round(((to ? new Date(to) : new Date()) - new Date(from)) / 60000));
+  if (min < 60) return min + " min";
+  const h = Math.floor(min / 60);
+  return h < 48 ? h + " h " + (min % 60) + " min" : Math.floor(h / 24) + " días";
+}
+/* Boton que pide un segundo toque, para no cerrar un duelo sin querer. */
+function confirmButton(id, label, action) {
+  const b = el("button", "small" + (armed === id ? " armed" : ""), armed === id ? "Confirmar: " + label : label); b.type = "button";
+  b.addEventListener("click", () => {
+    clearTimeout(armTimer);
+    if (armed !== id) {
+      armed = id; renderRooms();
+      armTimer = setTimeout(() => { armed = null; renderRooms(); }, 5000);
+      return;
+    }
+    armed = null; b.disabled = true; action();
+  });
+  return b;
+}
+function renderRooms() {
+  const box = $("#g-rooms"); box.textContent = "";
+  $("#roomsPanel").hidden = !rooms.length;
+  rooms.forEach((d) => {
+    const room = el("div", "room");
+    const vs = el("div", "vs");
+    vs.appendChild(el("b", null, sideLabel(d, "a")));
+    vs.appendChild(el("span", "x", "vs"));
+    vs.appendChild(el("b", null, sideLabel(d, "b")));
+    room.appendChild(vs);
+    const meta = el("div", "meta");
+    meta.appendChild(el("span", "tag", "En curso"));
+    meta.appendChild(el("span", null, "Empezó hace " + elapsed(d.created_at)));
+    if (d.kind !== "1v1" && KINDS[d.kind]) meta.appendChild(el("span", null, KINDS[d.kind].tag));
+    if (d.format) meta.appendChild(el("span", null, d.format));
+    if (d.platform) meta.appendChild(el("span", null, d.platform));
+    room.appendChild(meta);
+    if (d.note) room.appendChild(el("div", "meta", d.note));
+
+    const mine = me && d.created_by === me.id;
+    const plays = me && (d.duel_players || []).some((p) => p.user_id === me.id);
+    const tools = el("div", "tools");
+    if (mine || plays) {
+      [["a", "Ganó " + sideNames(d, "a")], ["b", "Ganó " + sideNames(d, "b")], ["draw", "Empate"]].forEach((x) => {
+        tools.appendChild(confirmButton(d.id + x[0], x[1], () => finishDuel(d, x[0])));
+      });
+    } else tools.appendChild(el("span", "meta", "El resultado lo pone quien juega o quien creó la sala."));
+    if (mine) tools.appendChild(confirmButton(d.id + "x", "Cancelar sala", () => removeDuel(d.id)));
+    room.appendChild(deckButtons(d));
+    room.appendChild(tools);
+    box.appendChild(room);
+  });
+}
+async function finishDuel(d, winner) {
+  const r = await sb.rpc("finish_duel", { p_duel: d.id, p_winner: winner });
+  if (!r.error && r.data) sendDiscord("**Duelo terminado**: " + sideLabel(d, "a") + " vs " + sideLabel(d, "b") + "\n" + (winner === "draw" ? "Empate" : "Ganó " + sideNames(d, winner)) + "\nConfirmá que lo viste: " + pageUrl());
+  await load();
+  if (r.error) banner("No se pudo guardar el resultado: " + r.error.message);
+  else if (!r.data) banner("Esa sala ya estaba cerrada o no podés cerrarla.");
+}
+
+function renderHistory() {
+  const box = $("#h-list"); box.textContent = "";
+  if (!duels.length) { box.appendChild(emptyMsg("Sin duelos todavía", "Usá \"Nuevo duelo\" para anotar el primero.")); return; }
+  const ul = el("ul", "log"); duels.slice(0, 80).forEach((d) => ul.appendChild(duelItem(d))); box.appendChild(ul);
+  if (duels.length > 80) box.appendChild(el("p", "note", "Se muestran los últimos 80 de " + duels.length + " duelos."));
+}
+
+let profileOptionsSig = "";
+function renderProfile(st) {
+  const sel = $("#profileSel");
+  const list = Array.from(st.people.values()).sort((a, b) => a.name.localeCompare(b.name));
+  if (me && !st.people.has("u:" + me.id)) list.unshift({ ident: "u:" + me.id, name: (profileName(me.id) || "Yo") });
+  const sig = list.map((p) => p.ident + p.name).join("|");
+  if (sig !== profileOptionsSig) {
+    profileOptionsSig = sig; sel.textContent = "";
+    list.forEach((p) => { const o = el("option", null, p.name); o.value = p.ident; sel.appendChild(o); });
+  }
+  if (!profileIdent || !list.some((p) => p.ident === profileIdent)) profileIdent = me ? "u:" + me.id : (list[0] && list[0].ident);
+  sel.value = profileIdent || "";
+
+  const head = $("#p-head"), tiles = $("#p-tiles"), dbox = $("#p-decks"), rbox = $("#p-recent");
+  head.textContent = ""; tiles.textContent = ""; dbox.textContent = ""; rbox.textContent = "";
+  const p = st.people.get(profileIdent);
+  const prof = profileIdent && profileIdent.indexOf("u:") === 0 ? profiles.find((x) => x.id === profileIdent.slice(2)) : null;
+  const row = el("div", "userbox");
+  const img = el("img", "avatar big"); img.alt = "";
+  if (prof && safeImg(prof.avatar_url)) { img.src = safeImg(prof.avatar_url); row.appendChild(img); }
+  row.appendChild(el("span", "uname", (prof && prof.name) || (p && p.name) || ""));
+  head.appendChild(row);
+  if (!p) { rbox.appendChild(el("p", "note", "Este jugador todavía no tiene duelos.")); dbox.appendChild(el("p", "note", "Sin mazos todavía.")); return; }
+
+  const t = el("div", "tiles");
+  [[p.n, "Duelos"], [p.w, "Victorias"], [p.l, "Derrotas"], [pct(p.w, p.n) + "%", "% victorias"]].forEach((x) => {
+    const tile = el("div", "tile"); tile.appendChild(el("b", null, String(x[0]))); tile.appendChild(el("span", null, x[1])); t.appendChild(tile);
+  });
+  tiles.appendChild(t);
+
+  const ds = Array.from(p.decks.values()).sort((a, b) => (b.n - a.n) || (pct(b.w, b.n) - pct(a.w, a.n)));
+  if (!ds.length) dbox.appendChild(el("p", "note", "No anotó mazos todavía."));
+  else dbox.appendChild(table(["Mazo", "Usos", "G", "% G"], ds.slice(0, 10).map((d) => { const tr = el("tr"); tr.appendChild(cell(d.name, "name")); tr.appendChild(cell(d.n)); tr.appendChild(cell(d.w)); tr.appendChild(cell(pct(d.w, d.n) + "%")); return tr; })));
+
+  const mine = duels.filter((d) => (d.duel_players || []).some((x) => (x.user_id ? "u:" + x.user_id : "n:" + key(x.player_name)) === profileIdent)).slice(0, 10);
+  const ul = el("ul", "log"); mine.forEach((d) => ul.appendChild(duelItem(d))); rbox.appendChild(ul);
+}
+
+function renderDecks(st) {
+  const box = $("#d-list"); box.textContent = "";
+  const vt = voteTotals();
+  const all = Array.from(st.decks.entries()).sort((a, b) => (b[1].n - a[1].n));
+  if (!all.length) { box.appendChild(emptyMsg("Todavía no hay mazos", "Anotá el mazo de cada jugador al guardar un duelo.")); return; }
+  const rows = all.map((entry) => {
+    const k = entry[0], d = entry[1], v = vt.get(k) || { up: 0, down: 0, mine: 0 };
+    const tr = el("tr");
+    tr.appendChild(cell(d.name, "name")); tr.appendChild(cell(d.n)); tr.appendChild(cell(pct(d.w, d.n) + "%"));
+    const td = el("td");
+    const up = el("button", "small" + (v.mine === 1 ? " on" : ""), "Me gusta " + v.up); up.type = "button";
+    const dn = el("button", "small" + (v.mine === -1 ? " on" : ""), "No me gusta " + v.down); dn.type = "button";
+    up.addEventListener("click", () => vote(k, d.name, 1, v.mine));
+    dn.addEventListener("click", () => vote(k, d.name, -1, v.mine));
+    td.appendChild(up); td.appendChild(document.createTextNode(" ")); td.appendChild(dn); tr.appendChild(td);
+    return tr;
+  });
+  box.appendChild(table(["Mazo", "Usos", "% G", "Tu voto"], rows));
+}
+
+function updateLists(st) {
+  const dl = $("#formatsList"); dl.textContent = "";
+  Array.from(st.formats.values()).map((f) => f.name).sort().forEach((v) => { const o = el("option"); o.value = v; dl.appendChild(o); });
+}
+
+function renderAll() {
+  const st = compute();
+  renderRooms(); renderGeneral(st); renderHistory(); renderProfile(st); renderDecks(st); updateLists(st);
+  if (me && !prefilled && !$("#a1").value) {
+    const n = profileName(me.id); if (n) { $("#a1").value = n; $("#a1").dataset.uid = me.id; prefilled = true; syncLabels(); }
+  }
+}
+
+/* ---------- datos ---------- */
+async function load() {
+  if (!sb || !session) return;
+  const res = await Promise.all([
+    sb.from("profiles").select("*"),
+    sb.from("duels").select("*, duel_players(*), confirmations(user_id)").order("created_at", { ascending: false }).limit(500),
+    sb.from("deck_votes").select("*")
+  ]);
+  const err = res[0].error || res[1].error || res[2].error;
+  if (err) { banner("No se pudieron leer los datos: " + err.message + ". Revisá que corriste el archivo setup.sql."); return; }
+  banner("");
+  profiles = res[0].data || []; const all = res[1].data || [];
+  rooms = all.filter((d) => d.winner === "pending"); duels = all.filter((d) => d.winner !== "pending"); votes = res[2].data || [];
+  renderAll();
+}
+
+async function toggleConfirm(duelId, mine, btn) {
+  btn.disabled = true;
+  const r = mine
+    ? await sb.from("confirmations").delete().eq("duel_id", duelId).eq("user_id", me.id)
+    : await sb.from("confirmations").insert({ duel_id: duelId, user_id: me.id });
+  if (r.error) banner("No se pudo guardar tu confirmación: " + r.error.message);
+  await load();
+}
+async function vote(deckKey, deckName, value, current) {
+  const r = current === value
+    ? await sb.from("deck_votes").delete().eq("deck_key", deckKey).eq("user_id", me.id)
+    : await sb.from("deck_votes").upsert({ deck_key: deckKey, deck_name: deckName, user_id: me.id, value: value }, { onConflict: "deck_key,user_id" });
+  if (r.error) banner("No se pudo guardar tu voto: " + r.error.message);
+  await load();
+}
+async function removeDuel(id) {
+  const r = await sb.from("duels").delete().eq("id", id);
+  if (r.error) banner("No se pudo borrar: " + r.error.message);
+  await load();
+}
+
+/* ---------- formulario ---------- */
+/* Cuantos jugadores tiene cada lado. "tag" es el 2 contra 2 (se mantiene el nombre por los duelos ya guardados). */
+const KINDS = {
+  "1v1": { a: 1, b: 1, tag: "1 vs 1" },
+  "2v1": { a: 2, b: 1, tag: "2 vs 1" },
+  "tag": { a: 2, b: 2, tag: "Tag" },
+  "3v3": { a: 3, b: 3, tag: "3 vs 3" }
+};
+function activeSlots() {
+  const k = KINDS[$("#kind").value], out = [];
+  ["a", "b"].forEach((side) => { for (let i = 1; i <= k[side]; i++) out.push({ side: side, id: side + i }); });
+  return out;
+}
+function syncLabels() {
+  const k = KINDS[$("#kind").value];
+  ["a", "b"].forEach((side) => {
+    for (let i = 1; i <= 3; i++) {
+      $("#" + side + i + "box").hidden = i > k[side];
+      $("#" + side + i + "l").textContent = k[side] > 1 ? "Jugador " + i : "Jugador";
+    }
+  });
+  const names = (side) => activeSlots().filter((x) => x.side === side).map((x) => clean($("#" + x.id).value) || "?").join(" y ");
+  $("#wat").textContent = "Gana " + names("a");
+  $("#wbt").textContent = "Gana " + names("b");
+}
+$("#kind").addEventListener("input", syncLabels);
+
+/* ---------- buscadores ---------- */
+const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/* Lista de arquetipos de Yu-Gi-Oh! (YGOPRODeck, gratis y sin clave). Se guarda 7 días en el navegador. */
+const ARCH_URL = "https://db.ygoprodeck.com/api/v7/archetypes.php";
+const ARCH_STORE = "gc-arquetipos";
+let archetypes = [], archState = "idle";
+async function loadArchetypes() {
+  if (archState === "loading" || archState === "ok") return;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(ARCH_STORE)); } catch (e) {}
+  if (saved && saved.list && saved.list.length) {
+    archetypes = saved.list;
+    if (Date.now() - saved.t < 7 * 864e5) { archState = "ok"; return; }
+  }
+  archState = "loading";
+  try {
+    const r = await fetch(ARCH_URL);
+    if (!r.ok) throw new Error(r.status);
+    archetypes = (await r.json()).map((x) => x.archetype_name).filter(Boolean);
+    archState = "ok";
+    try { localStorage.setItem(ARCH_STORE, JSON.stringify({ t: Date.now(), list: archetypes })); } catch (e) {}
+  } catch (e) { archState = "error"; }
+  document.dispatchEvent(new Event("arquetipos"));
+}
+
+/* Filtra por lo escrito; primero los que empiezan así. */
+function search(items, q) {
+  const n = norm(q);
+  if (!n) return items;
+  const starts = [], has = [];
+  items.forEach((it) => { const i = norm(it.name).indexOf(n); if (i === 0) starts.push(it); else if (i > 0) has.push(it); });
+  return starts.concat(has);
+}
+
+function playerItems(input) {
+  const taken = new Set();
+  activeSlots().forEach((x) => { const o = $("#" + x.id); if (o !== input && clean(o.value)) taken.add(o.dataset.uid || "n:" + key(o.value)); });
+  const items = profiles.map((p) => ({ name: p.name, uid: p.id, avatar: safeImg(p.avatar_url), hint: "registrado" }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const known = new Set(profiles.map((p) => key(p.name)));
+  Array.from(compute().people.values())
+    .filter((p) => !p.userId && !known.has(key(p.name)))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .forEach((p) => items.push({ name: p.name, uid: "", hint: "invitado" }));
+  return items.filter((it) => !taken.has(it.uid || "n:" + key(it.name)));
+}
+
+function deckItems() {
+  const used = Array.from(compute().decks.values()).sort((a, b) => b.n - a.n).map((d) => ({ name: d.name, hint: "ya usado" }));
+  const seen = new Set(used.map((d) => norm(d.name)));
+  return used.concat(archetypes.filter((n) => !seen.has(norm(n))).map((n) => ({ name: n, hint: "" })));
+}
+
+function combo(input, isDeck) {
+  const list = el("div", "combo-list"); list.id = input.id + "-list"; list.hidden = true; list.setAttribute("role", "listbox");
+  input.parentNode.appendChild(list);
+  input.setAttribute("role", "combobox"); input.setAttribute("aria-controls", list.id); input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false"); input.autocomplete = "off";
+  let shown = [], active = -1, query = "";
+
+  function close() { list.hidden = true; active = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
+  function mark(i) {
+    active = i;
+    list.querySelectorAll(".combo-opt").forEach((o, n) => { o.classList.toggle("active", n === i); o.setAttribute("aria-selected", n === i ? "true" : "false"); });
+    const o = list.querySelectorAll(".combo-opt")[i];
+    if (o) { input.setAttribute("aria-activedescendant", o.id); o.scrollIntoView({ block: "nearest" }); }
+  }
+  function pick(it) {
+    input.value = it.name;
+    if (!isDeck) input.dataset.uid = it.uid || "";
+    close(); syncLabels();
+  }
+  function open() {
+    const all = isDeck ? deckItems() : playerItems(input);
+    shown = search(all, query).slice(0, 40);
+    const typed = clean(query);
+    if (typed && !all.some((it) => norm(it.name) === norm(typed))) {
+      shown.push({ name: typed, uid: "", label: "Usar «" + typed + "»", hint: isDeck ? "mazo manual" : "invitado" });
+    }
+    list.textContent = ""; active = -1;
+    shown.forEach((it, i) => {
+      const o = el("div", "combo-opt"); o.id = list.id + "-" + i; o.setAttribute("role", "option");
+      if (it.avatar) { const img = el("img", "avatar"); img.src = it.avatar; img.alt = ""; o.appendChild(img); }
+      o.appendChild(el("span", "txt", it.label || it.name));
+      if (it.hint) o.appendChild(el("span", "hint", it.hint));
+      o.addEventListener("mousedown", (e) => e.preventDefault());
+      o.addEventListener("click", () => pick(it));
+      list.appendChild(o);
+    });
+    if (isDeck && archState === "loading") list.appendChild(el("div", "combo-msg", "Cargando la lista de mazos…"));
+    if (isDeck && archState === "error" && !archetypes.length) list.appendChild(el("div", "combo-msg", "No se pudo cargar la lista. Podés escribir el mazo igual."));
+    list.hidden = !list.childNodes.length;
+    input.setAttribute("aria-expanded", list.hidden ? "false" : "true");
+    if (typed && shown.length) mark(0);
+  }
+
+  input.addEventListener("focus", () => { if (isDeck) loadArchetypes(); query = ""; input.select(); open(); });
+  input.addEventListener("click", () => { if (list.hidden) { query = ""; open(); } });
+  input.addEventListener("input", () => { delete input.dataset.uid; query = input.value; open(); syncLabels(); });
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (list.hidden) { open(); return; }
+      if (shown.length) mark((active + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
+    } else if (e.key === "Enter" && !list.hidden && active >= 0) { e.preventDefault(); pick(shown[active]); }
+    else if (e.key === "Escape") close();
+  });
+  if (isDeck) document.addEventListener("arquetipos", () => { if (document.activeElement === input) open(); });
+}
+["a1", "a2", "a3", "b1", "b2", "b3"].forEach((id) => { combo($("#" + id), false); combo($("#" + id + "d"), true); });
+
+function resolveUser(name) {
+  const k = key(name); const p = profiles.find((x) => key(x.name) === k); return p ? p.id : null;
+}
+function sendDiscord(text) {
+  if (!DISCORD_WEBHOOK) return;
+  fetch(DISCORD_WEBHOOK, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: text }) }).catch(() => {});
+}
+
+$("#duelForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (!sb || !me) { setStatus("Tenés que entrar con Discord primero.", "err"); return; }
+  const kind = $("#kind").value;
+  const rows = []; const seen = new Set();
+  for (const s of activeSlots()) {
+    const input = $("#" + s.id);
+    const name = clean(input.value);
+    if (!name) { setStatus("Completá el nombre de todos los jugadores.", "err"); return; }
+    const uid = input.dataset.uid || resolveUser(name);
+    const ident = uid ? "u:" + uid : "n:" + key(name);
+    if (seen.has(ident)) { setStatus("Un mismo jugador no puede estar dos veces en el duelo.", "err"); return; }
+    seen.add(ident);
+    rows.push({ side: s.side, player_name: name, user_id: uid, deck: clean($("#" + s.id + "d").value) });
+  }
+  const w = document.querySelector("input[name=winner]:checked");
+  const result = w ? w.value : "pending";
+  const btn = $("#save"); btn.disabled = true; setStatus("Guardando…", "");
+  const ins = await sb.from("duels").insert({
+    kind: kind, format: clean($("#format").value), platform: $("#platform").value,
+    note: clean($("#note").value), winner: result
+  }).select("id").single();
+  if (ins.error) { setStatus(/duels_winner_check/.test(ins.error.message) ? "Falta actualizar la base: corré actualizar.sql en Supabase." : /duels_kind_check/.test(ins.error.message) ? "Falta actualizar la base: corré actualizar.sql en Supabase para usar 2 contra 1 y 3 contra 3." : "No se pudo guardar: " + ins.error.message, "err"); btn.disabled = false; return; }
+  const pl = await sb.from("duel_players").insert(rows.map((r) => Object.assign({ duel_id: ins.data.id }, r)));
+  if (pl.error) {
+    await sb.from("duels").delete().eq("id", ins.data.id);
+    setStatus("No se pudo guardar los jugadores: " + pl.error.message, "err"); btn.disabled = false; return;
+  }
+  if (w) {
+    const A = rows.filter((r) => r.side === "a").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
+    const B = rows.filter((r) => r.side === "b").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
+    const fmt = clean($("#format").value);
+    const winTxt = result === "draw" ? "Empate" : "Ganó " + rows.filter((r) => r.side === result).map((r) => r.player_name).join(" + ");
+    sendDiscord("**Duelo" + (kind === "1v1" ? "" : " " + KINDS[kind].tag) + (fmt ? " (" + fmt + ")" : "") + "**: " + A + " vs " + B + "\n" + winTxt + "\nConfirmá que lo viste: " + pageUrl());
+  }
+  if (w) w.checked = false;
+  $("#note").value = "";
+  setStatus(w ? "Duelo guardado en el historial." : "", "ok");
+  btn.disabled = false;
+  await load();
+  if (!w) { show("general"); window.scrollTo(0, 0); }
+});
+
+/* ---------- navegación y sesión ---------- */
+function show(v) {
+  view = v;
+  document.querySelectorAll(".view").forEach((s) => { s.hidden = s.id !== "view-" + v; });
+  document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.view === v ? "page" : "false"));
+}
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+$("#profileSel").addEventListener("change", (e) => { profileIdent = e.target.value; renderAll(); });
+
+function applySession(s) {
+  session = s; me = s ? s.user : null;
+  $("#login").hidden = !!s; $("#app").hidden = !s; $("#userbox").hidden = !s; $("#menu").hidden = !s;
+  if (s) { show(view); load().then(showMyHeader); } else { profiles = []; duels = []; rooms = []; votes = []; prefilled = false; }
+}
+function showMyHeader() {
+  if (!me) return;
+  const p = profiles.find((x) => x.id === me.id);
+  $("#myName").textContent = p ? p.name : (me.user_metadata && (me.user_metadata.full_name || me.user_metadata.name)) || "";
+  const img = $("#myAvatar"), url = safeImg(p && p.avatar_url);
+  if (url) { img.src = url; img.hidden = false; } else { img.hidden = true; }
+}
+
+$("#loginBtn").addEventListener("click", () => {
+  sb.auth.signInWithOAuth({ provider: "discord", options: { redirectTo: pageUrl() } });
+});
+$("#logout").addEventListener("click", async () => { await sb.auth.signOut(); });
+
+if (!configured) {
+  $("#login").hidden = true;
+  banner("Falta configurar Supabase. Abrí index.html y pegá la URL y la clave arriba del todo (paso 5 de la guía).");
+} else {
+  sb.auth.onAuthStateChange((evt, s) => {
+    if (evt === "TOKEN_REFRESHED") { session = s; return; }
+    applySession(s);
+  });
+  sb.auth.getSession().then((r) => { if (!r.data.session) applySession(null); });
+  setInterval(() => { if (session && !document.hidden) load(); }, 30000);
+  syncLabels();
+}
