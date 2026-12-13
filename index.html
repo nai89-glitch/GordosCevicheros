@@ -111,6 +111,9 @@ select#profileSel { max-width: 320px; margin-bottom: 14px; }
 .legend input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .art { flex: none; width: 46px; height: 46px; border-radius: 50%; overflow: hidden; background: var(--surface-2); border: 2px solid #fff; display: grid; place-items: center; font-family: var(--font-display); color: var(--accent-text); }
 .art img { width: 100%; height: 100%; object-fit: cover; }
+.room { padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid var(--win); border-radius: 8px; background: var(--surface-2); display: grid; gap: 8px; }
+.room + .room { margin-top: 10px; }
+.room button.armed { background: var(--accent); color: var(--accent-ink); border-color: var(--accent-text); }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 </style>
 </head>
@@ -145,6 +148,7 @@ select#profileSel { max-width: 320px; margin-bottom: 14px; }
   <main id="app" hidden>
 
     <section class="view" id="view-general">
+      <div class="panel" id="roomsPanel" hidden><h2>Duelos en curso</h2><div id="g-rooms"></div></div>
       <div class="panel"><h2>Resumen</h2><div id="g-tiles"></div><div id="g-formats"></div></div>
       <div class="panel"><h2>Mazos jugados</h2><div id="g-decks"></div></div>
       <div class="panel"><h2>Ranking de jugadores</h2><div id="g-rank"></div></div>
@@ -153,7 +157,7 @@ select#profileSel { max-width: 320px; margin-bottom: 14px; }
 
     <section class="view" id="view-new" hidden>
       <div class="panel">
-        <h2>Anotar duelo</h2>
+        <h2>Nuevo duelo</h2>
         <form id="duelForm" autocomplete="off">
           <div class="row2">
             <label class="f" for="kind">Tipo
@@ -192,7 +196,7 @@ select#profileSel { max-width: 320px; margin-bottom: 14px; }
             </div>
           </fieldset>
           <fieldset>
-            <legend>Resultado</legend>
+            <legend>Resultado (solo si ya terminó)</legend>
             <div class="seg">
               <label><input type="radio" name="winner" value="a"><span id="wat">Gana A</span></label>
               <label><input type="radio" name="winner" value="b"><span id="wbt">Gana B</span></label>
@@ -205,8 +209,8 @@ select#profileSel { max-width: 320px; margin-bottom: 14px; }
             </label>
             <label class="f" for="note">Nota (opcional)<textarea id="note" maxlength="200" rows="2"></textarea></label>
           </div>
-          <div class="actions"><button class="primary" type="submit" id="save">Guardar duelo</button></div>
-          <p class="note">Los demás pueden confirmar que lo vieron, pero no hace falta para que quede guardado.</p>
+          <div class="actions"><button class="primary" type="submit" id="save">Empezar duelo</button></div>
+          <p class="note">Sin resultado se crea una sala en curso y lo ponés cuando terminen. Si ya terminó, marcá quién ganó y se guarda en el historial.</p>
           <p class="status" id="status" role="status"></p>
         </form>
         <datalist id="formatsList"></datalist>
@@ -264,7 +268,7 @@ function fmtDate(iso) {
 function safeImg(url) { return typeof url === "string" && url.indexOf("https://") === 0 ? url : ""; }
 
 let session = null, me = null;
-let profiles = [], duels = [], votes = [];
+let profiles = [], duels = [], rooms = [], votes = [];
 let view = "general", profileIdent = null, armed = null, armTimer = null, prefilled = false;
 
 function banner(msg) { const b = $("#banner"); b.textContent = msg || ""; b.hidden = !msg; }
@@ -526,6 +530,7 @@ function duelItem(d) {
   if (d.format) meta.appendChild(el("span", null, d.format));
   if (d.platform) meta.appendChild(el("span", null, d.platform));
   meta.appendChild(el("span", null, fmtDate(d.created_at)));
+  if (d.finished_at) meta.appendChild(el("span", null, "Duró " + elapsed(d.created_at, d.finished_at)));
   const by = profileName(d.created_by); if (by) meta.appendChild(el("span", null, "Anotó " + by));
   li.appendChild(meta);
   if (d.note) li.appendChild(el("div", "meta", d.note));
@@ -551,6 +556,67 @@ function duelItem(d) {
   }
   li.appendChild(tools);
   return li;
+}
+
+/* ---------- salas en curso ---------- */
+function elapsed(from, to) {
+  const min = Math.max(0, Math.round(((to ? new Date(to) : new Date()) - new Date(from)) / 60000));
+  if (min < 60) return min + " min";
+  const h = Math.floor(min / 60);
+  return h < 48 ? h + " h " + (min % 60) + " min" : Math.floor(h / 24) + " días";
+}
+/* Boton que pide un segundo toque, para no cerrar un duelo sin querer. */
+function confirmButton(id, label, action) {
+  const b = el("button", "small" + (armed === id ? " armed" : ""), armed === id ? "Confirmar: " + label : label); b.type = "button";
+  b.addEventListener("click", () => {
+    clearTimeout(armTimer);
+    if (armed !== id) {
+      armed = id; renderRooms();
+      armTimer = setTimeout(() => { armed = null; renderRooms(); }, 5000);
+      return;
+    }
+    armed = null; b.disabled = true; action();
+  });
+  return b;
+}
+function renderRooms() {
+  const box = $("#g-rooms"); box.textContent = "";
+  $("#roomsPanel").hidden = !rooms.length;
+  rooms.forEach((d) => {
+    const room = el("div", "room");
+    const vs = el("div", "vs");
+    vs.appendChild(el("b", null, sideLabel(d, "a")));
+    vs.appendChild(el("span", "x", "vs"));
+    vs.appendChild(el("b", null, sideLabel(d, "b")));
+    room.appendChild(vs);
+    const meta = el("div", "meta");
+    meta.appendChild(el("span", "tag", "En curso"));
+    meta.appendChild(el("span", null, "Empezó hace " + elapsed(d.created_at)));
+    if (d.kind !== "1v1" && KINDS[d.kind]) meta.appendChild(el("span", null, KINDS[d.kind].tag));
+    if (d.format) meta.appendChild(el("span", null, d.format));
+    if (d.platform) meta.appendChild(el("span", null, d.platform));
+    room.appendChild(meta);
+    if (d.note) room.appendChild(el("div", "meta", d.note));
+
+    const mine = me && d.created_by === me.id;
+    const plays = me && (d.duel_players || []).some((p) => p.user_id === me.id);
+    const tools = el("div", "tools");
+    if (mine || plays) {
+      [["a", "Ganó " + sideNames(d, "a")], ["b", "Ganó " + sideNames(d, "b")], ["draw", "Empate"]].forEach((x) => {
+        tools.appendChild(confirmButton(d.id + x[0], x[1], () => finishDuel(d, x[0])));
+      });
+    } else tools.appendChild(el("span", "meta", "El resultado lo pone quien juega o quien creó la sala."));
+    if (mine) tools.appendChild(confirmButton(d.id + "x", "Cancelar sala", () => removeDuel(d.id)));
+    room.appendChild(tools);
+    box.appendChild(room);
+  });
+}
+async function finishDuel(d, winner) {
+  const r = await sb.rpc("finish_duel", { p_duel: d.id, p_winner: winner });
+  if (!r.error && r.data) sendDiscord("**Duelo terminado**: " + sideLabel(d, "a") + " vs " + sideLabel(d, "b") + "\n" + (winner === "draw" ? "Empate" : "Ganó " + sideNames(d, winner)) + "\nConfirmá que lo viste: " + pageUrl());
+  await load();
+  if (r.error) banner("No se pudo guardar el resultado: " + r.error.message);
+  else if (!r.data) banner("Esa sala ya estaba cerrada o no podés cerrarla.");
 }
 
 function renderHistory() {
@@ -625,7 +691,7 @@ function updateLists(st) {
 
 function renderAll() {
   const st = compute();
-  renderGeneral(st); renderHistory(); renderProfile(st); renderDecks(st); updateLists(st);
+  renderRooms(); renderGeneral(st); renderHistory(); renderProfile(st); renderDecks(st); updateLists(st);
   if (me && !prefilled && !$("#a1").value) {
     const n = profileName(me.id); if (n) { $("#a1").value = n; $("#a1").dataset.uid = me.id; prefilled = true; syncLabels(); }
   }
@@ -642,7 +708,8 @@ async function load() {
   const err = res[0].error || res[1].error || res[2].error;
   if (err) { banner("No se pudieron leer los datos: " + err.message + ". Revisá que corriste el archivo setup.sql."); return; }
   banner("");
-  profiles = res[0].data || []; duels = res[1].data || []; votes = res[2].data || [];
+  profiles = res[0].data || []; const all = res[1].data || [];
+  rooms = all.filter((d) => d.winner === "pending"); duels = all.filter((d) => d.winner !== "pending"); votes = res[2].data || [];
   renderAll();
 }
 
@@ -831,27 +898,31 @@ $("#duelForm").addEventListener("submit", async (ev) => {
     rows.push({ side: s.side, player_name: name, user_id: uid, deck: clean($("#" + s.id + "d").value) });
   }
   const w = document.querySelector("input[name=winner]:checked");
-  if (!w) { setStatus("Elegí quién ganó o marcá empate.", "err"); return; }
+  const result = w ? w.value : "pending";
   const btn = $("#save"); btn.disabled = true; setStatus("Guardando…", "");
   const ins = await sb.from("duels").insert({
     kind: kind, format: clean($("#format").value), platform: $("#platform").value,
-    note: clean($("#note").value), winner: w.value
+    note: clean($("#note").value), winner: result
   }).select("id").single();
-  if (ins.error) { setStatus(/duels_kind_check/.test(ins.error.message) ? "Falta actualizar la base: corré actualizar.sql en Supabase para usar 2 contra 1 y 3 contra 3." : "No se pudo guardar: " + ins.error.message, "err"); btn.disabled = false; return; }
+  if (ins.error) { setStatus(/duels_winner_check/.test(ins.error.message) ? "Falta actualizar la base: corré actualizar.sql en Supabase." : /duels_kind_check/.test(ins.error.message) ? "Falta actualizar la base: corré actualizar.sql en Supabase para usar 2 contra 1 y 3 contra 3." : "No se pudo guardar: " + ins.error.message, "err"); btn.disabled = false; return; }
   const pl = await sb.from("duel_players").insert(rows.map((r) => Object.assign({ duel_id: ins.data.id }, r)));
   if (pl.error) {
     await sb.from("duels").delete().eq("id", ins.data.id);
     setStatus("No se pudo guardar los jugadores: " + pl.error.message, "err"); btn.disabled = false; return;
   }
-  const A = rows.filter((r) => r.side === "a").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
-  const B = rows.filter((r) => r.side === "b").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
-  const fmt = clean($("#format").value);
-  const winTxt = w.value === "draw" ? "Empate" : "Ganó " + rows.filter((r) => r.side === w.value).map((r) => r.player_name).join(" + ");
-  sendDiscord("**Duelo" + (kind === "1v1" ? "" : " " + KINDS[kind].tag) + (fmt ? " (" + fmt + ")" : "") + "**: " + A + " vs " + B + "\n" + winTxt + "\nConfirmá que lo viste: " + pageUrl());
-  w.checked = false; $("#note").value = "";
-  setStatus("Duelo guardado. Los demás ya pueden confirmarlo.", "ok");
+  if (w) {
+    const A = rows.filter((r) => r.side === "a").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
+    const B = rows.filter((r) => r.side === "b").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
+    const fmt = clean($("#format").value);
+    const winTxt = result === "draw" ? "Empate" : "Ganó " + rows.filter((r) => r.side === result).map((r) => r.player_name).join(" + ");
+    sendDiscord("**Duelo" + (kind === "1v1" ? "" : " " + KINDS[kind].tag) + (fmt ? " (" + fmt + ")" : "") + "**: " + A + " vs " + B + "\n" + winTxt + "\nConfirmá que lo viste: " + pageUrl());
+  }
+  if (w) w.checked = false;
+  $("#note").value = "";
+  setStatus(w ? "Duelo guardado en el historial." : "", "ok");
   btn.disabled = false;
   await load();
+  if (!w) { show("general"); window.scrollTo(0, 0); }
 });
 
 /* ---------- navegación y sesión ---------- */
@@ -866,7 +937,7 @@ $("#profileSel").addEventListener("change", (e) => { profileIdent = e.target.val
 function applySession(s) {
   session = s; me = s ? s.user : null;
   $("#login").hidden = !!s; $("#app").hidden = !s; $("#userbox").hidden = !s; $("#menu").hidden = !s;
-  if (s) { show(view); load().then(showMyHeader); } else { profiles = []; duels = []; votes = []; prefilled = false; }
+  if (s) { show(view); load().then(showMyHeader); } else { profiles = []; duels = []; rooms = []; votes = []; prefilled = false; }
 }
 function showMyHeader() {
   if (!me) return;
