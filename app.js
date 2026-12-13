@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
-import { initBuilder } from "./builder.js";
+import { initBuilder } from "./builder.js?v=9";
 
 /* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
 const SUPABASE_URL = "https://oskbyasvqhqvcktnuboa.supabase.co";        // Supabase > Project Settings > API > Project URL

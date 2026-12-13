@@ -13,7 +13,9 @@ const pts = new Map();          // id -> puntos Genesys (null = no se puede usar
 /* ---------- datos de cartas ---------- */
 function keep(c) {
   const info = { name: c.name, type: c.type, desc: c.desc || "", extra: /Fusion|Synchro|XYZ|Link/i.test(c.type),
-    noGenesys: /Link|Pendulum/i.test(c.type), ban: c.banlist_info || {} };
+    noGenesys: /Link|Pendulum/i.test(c.type), ban: c.banlist_info || {},
+    attribute: c.attribute, race: c.race, level: c.level, atk: c.atk, def: c.def, link: c.linkval,
+    date: c.misc_info && c.misc_info[0] && c.misc_info[0].tcg_date, price: c.card_prices && c.card_prices[0] && c.card_prices[0].tcgplayer_price };
   const p = c.genesys_points ?? (c.misc_info && c.misc_info[0] && c.misc_info[0].genesys_points);
   (c.card_images || [{ id: c.id }]).forEach((im) => {
     cards.set(im.id, info);
@@ -107,15 +109,66 @@ function check() {
   return { problems: out, info: info };
 }
 
+/* ---------- ficha flotante de la carta ---------- */
+let tip = null;
+const hideTip = () => { if (tip) tip.hidden = true; };
+function statsLine(c) {
+  const parts = [];
+  if (c.attribute) parts.push(c.attribute);
+  if (c.race) parts.push(c.race);
+  if (c.link) parts.push("Link " + c.link);
+  else if (c.level) parts.push((/XYZ/i.test(c.type) ? "Rango " : "Nivel ") + c.level);
+  if (c.atk !== undefined) parts.push("ATK " + (c.atk < 0 ? "?" : c.atk));
+  if (c.def !== undefined && !c.link) parts.push("DEF " + (c.def < 0 ? "?" : c.def));
+  return parts.join(" · ");
+}
+function statusLine(id) {
+  const r = rule(), max = limitOf(id, r);
+  if (max === 0) return "Prohibida en este formato";
+  const out = [];
+  if (r.mode === "genesys" || r.mode === "points") out.push(pointsOf(id, r) + " puntos");
+  if (max < 3) out.push("Máximo " + max);
+  return out.join(" · ");
+}
+function showTip(id, node) {
+  const c = cards.get(id);
+  if (!c) return;
+  if (!tip) { tip = el("div", "tip"); tip.setAttribute("role", "tooltip"); document.body.appendChild(tip); }
+  tip.textContent = "";
+  const pic = node.querySelector("img");
+  if (pic) { const img = el("img"); img.src = pic.src; img.alt = ""; tip.appendChild(img); }
+  const body = el("div", "tip-body");
+  const head = el("div", "tip-head"); head.appendChild(el("b", null, c.name)); head.appendChild(el("span", null, c.type)); body.appendChild(head);
+  if (statsLine(c)) body.appendChild(el("div", "tip-stats", statsLine(c)));
+  if (statusLine(id)) body.appendChild(el("div", "tip-ban", statusLine(id)));
+  body.appendChild(el("p", null, c.desc));
+  const used = decks.filter((d) => [].concat(d.cards.main, d.cards.extra, d.cards.side).some((x) => nameOf(x) === c.name || x === id)).slice(0, 3);
+  if (used.length) body.appendChild(el("div", "tip-used", "Usada en: " + used.map((d) => d.name).join(", ")));
+  const foot = el("div", "tip-foot");
+  foot.appendChild(el("span", null, c.price && Number(c.price) > 0 ? "Precio aprox.: US$ " + c.price : ""));
+  foot.appendChild(el("span", null, c.date ? "TCG: " + c.date.split("-").reverse().join("/") : ""));
+  body.appendChild(foot);
+  tip.appendChild(body);
+  tip.hidden = false;
+  // Al costado de la carta; si no entra a la derecha, a la izquierda. Nunca fuera de la pantalla.
+  const box = node.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = box.right + 10;
+  if (x + w > window.innerWidth - 8) x = box.left - w - 10;
+  tip.style.left = Math.max(8, x) + "px";
+  tip.style.top = Math.max(8, Math.min(box.top, window.innerHeight - h - 8)) + "px";
+}
+
 /* ---------- pantalla ---------- */
 function cardNode(id, onClick, badge) {
-  const b = el("button", "dk-card"); b.type = "button"; b.appendChild(el("span", null, nameOf(id))); b.title = nameOf(id);
+  const b = el("button", "dk-card"); b.type = "button"; b.appendChild(el("span", null, nameOf(id)));
   b.setAttribute("aria-label", nameOf(id));
   if (badge !== undefined && badge !== null) b.appendChild(el("i", null, String(badge)));
   H.cardImage(id).then((url) => { if (!url) return; const img = el("img"); img.src = url; img.alt = ""; img.onerror = () => img.remove(); b.insertBefore(img, b.querySelector("i")); });
   const show = () => { const c = cards.get(id); $("#bInfo").textContent = c ? c.name + " — " + c.type + ". " + c.desc : ""; };
-  b.addEventListener("mouseenter", show); b.addEventListener("focus", show);
-  b.addEventListener("click", () => { show(); onClick(); });
+  b.addEventListener("pointerenter", (e) => { show(); if (e.pointerType === "mouse") showTip(id, b); });
+  b.addEventListener("pointerleave", hideTip); b.addEventListener("blur", hideTip);
+  b.addEventListener("focus", () => { show(); if (b.matches(":focus-visible")) showTip(id, b); });
+  b.addEventListener("click", () => { show(); hideTip(); onClick(); });
   return b;
 }
 const badgeFor = (id, r) => {
@@ -144,6 +197,7 @@ async function search() {
   } catch (e) { if (mine === turn) { grid.textContent = ""; grid.appendChild(el("p", "note", e.message)); } }
 }
 function drawResults() {
+  hideTip();
   const grid = $("#bResults"), r = rule(); grid.textContent = "";
   results.forEach((id) => grid.appendChild(cardNode(id, () => add(id), badgeFor(id, r))));
   if (!results.length) grid.appendChild(el("p", "note", "No hay cartas con esa búsqueda."));
@@ -151,6 +205,7 @@ function drawResults() {
   $("#bPrev").disabled = page === 0; $("#bNext").disabled = (page + 1) * PAGE >= total;
 }
 function draw() {
+  hideTip();
   const r = rule(), box = $("#bDeck"); box.textContent = "";
   [["main", "Main"], ["extra", "Extra"], ["side", "Side"]].forEach((z) => {
     box.appendChild(el("h3", "dk-sec", z[1] + " · " + deck[z[0]].length));
@@ -354,6 +409,8 @@ export function initBuilder(helpers) {
     if (r.error) { $("#lStatus").textContent = r.error.message; return; }
     $("#listDlg").close(); deck.format = "tcg"; await refresh(); changed(); await show(); search();
   });
+  window.addEventListener("scroll", hideTip, { passive: true });
+  document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", hideTip));
   $("#bHandNew").addEventListener("click", () => drawHand(5));
   $("#bHandOne").addEventListener("click", () => drawHand(0));
 
