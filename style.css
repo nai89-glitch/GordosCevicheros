@@ -153,3 +153,10 @@ button.dk-card { padding: 2px; font-weight: 400; color: var(--fg); }
 .legend b { text-transform: none; text-shadow: none; }
 .legend b small { font-size: 1em; }
 .legend b em { font-style: normal; color: var(--pct); }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.tabs button { padding: 7px 12px; font-weight: 500; }
+.tabs button.on { background: var(--accent); border-color: var(--accent-text); color: #fff; }
+select.fmt { max-width: 280px; margin-bottom: 14px; }
+.rates .info { flex: 1; }
+.rate { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+.rate div { height: 100%; background: var(--win); }

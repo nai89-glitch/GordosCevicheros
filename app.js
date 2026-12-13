@@ -194,17 +194,17 @@ function slice(from, to) {
 /* "Otros" tiene su propia imagen, aparte de cualquier mazo que se llame igual. */
 const artKey = (d) => (d.others ? "grupo-otros" : artId(d.name));
 
-function legendItem(d, color, share) {
+function legendItem(d, color, share, value) {
   const li = el("li");
   const face = el("div", "art"); face.style.background = color;
   paintArt(face, d);
   li.appendChild(face);
   const info = el("div", "info");
   const head = el("b", null, d.name + " ");
-  head.appendChild(el("small", null, "(" + d.n + ")"));
+  head.appendChild(el("small", null, "(" + value + ")"));
   head.appendChild(el("em", null, " " + share + "%"));
   info.appendChild(head);
-  info.appendChild(el("span", null, "Jugado " + d.n + (d.n === 1 ? " vez" : " veces") + " · ganó " + d.w + " (" + pct(d.w, d.n) + "%)"));
+  info.appendChild(el("span", null, "Jugado " + d.n + (d.n === 1 ? " vez" : " veces") + " · ganó " + d.w + " · perdió " + d.l));
   const change = el("button", "link", "Cambiar imagen"); change.type = "button";
   change.addEventListener("click", () => openImage(d));
   info.appendChild(change);
@@ -212,49 +212,83 @@ function legendItem(d, color, share) {
   li.appendChild(info);
   return li;
 }
-/* Un grafico por cada formato. Con dos o mas formatos se agrega ademas el total. */
+/* Un solo grafico: arriba se elige que estadistica y que formato mostrar. */
+const STATS = [
+  { id: "n", label: "Más usados", unit: "veces jugado" },
+  { id: "w", label: "Más ganaron", unit: "victorias" },
+  { id: "l", label: "Más perdieron", unit: "derrotas" },
+  { id: "p", label: "Mejor % de victorias", unit: "% de victorias" }
+];
+let pieStat = "n", pieFormat = "";          // "" = todos los formatos
+
+function deckStats(st, fk) {
+  if (!fk) return st.decks;
+  const out = new Map();
+  duels.filter((d) => key(d.format || "sin formato") === fk).forEach((d) => (d.duel_players || []).forEach((pl) => {
+    const dk = key(pl.deck);
+    if (!dk) return;
+    const e = out.get(dk) || { name: st.decks.get(dk).name, n: 0, w: 0, l: 0 };
+    e.n++;
+    if (d.winner === pl.side) e.w++; else if (d.winner !== "draw") e.l++;
+    out.set(dk, e);
+  }));
+  return out;
+}
 function renderPie(st) {
   const box = $("#g-decks"); box.textContent = "";
   if (!duels.length) return;
   if (!st.decks.size) { box.appendChild(el("p", "note", "Anotá el mazo en cada duelo y acá se arma el gráfico.")); return; }
-  const groups = new Map();
-  duels.forEach((d) => {
-    const fk = key(d.format);
-    let g = groups.get(fk);
-    if (!g) { g = { name: clean(d.format) || "Sin formato", duels: 0, decks: new Map() }; groups.set(fk, g); }
-    g.duels++;
-    (d.duel_players || []).forEach((pl) => {
-      const dk = key(pl.deck);
-      if (!dk) return;
-      const e = g.decks.get(dk) || { name: st.decks.get(dk).name, n: 0, w: 0 };
-      e.n++;
-      if (d.winner === pl.side) e.w++;
-      g.decks.set(dk, e);
-    });
-  });
-  const list = Array.from(groups.values()).filter((g) => g.decks.size).sort((a, b) => b.duels - a.duels);
-  if (list.length > 1) list.push({ name: "Todos los formatos", duels: duels.length, decks: st.decks });
-  list.forEach((g, i) => {
-    const block = el("div", "pie-block");
-    block.appendChild(el("h3", "pie-title", g.name + " · " + g.duels + (g.duels === 1 ? " duelo" : " duelos")));
-    block.appendChild(buildPie(g.decks, "f" + i, g.name));
-    box.appendChild(block);
-  });
-}
-function buildPie(decks, uid, title) {
-  const all = Array.from(decks.values()).sort((a, b) => (b.n - a.n) || (b.w - a.w));
-  const top = all.slice(0, 7), rest = all.slice(7);
-  if (rest.length) top.push(rest.reduce((o, d) => ({ name: o.name, n: o.n + d.n, w: o.w + d.w, others: true }), { name: "Otros", n: 0, w: 0, others: true }));
-  const total = top.reduce((sum, d) => sum + d.n, 0);
 
-  const chart = svg("svg", { viewBox: "-3 -3 206 206", class: "pie", role: "img", "aria-label": "Veces que se jugó cada mazo en " + title });
+  const tabs = el("div", "tabs"); tabs.setAttribute("role", "group"); tabs.setAttribute("aria-label", "Estadística");
+  STATS.forEach((x) => {
+    const b = el("button", pieStat === x.id ? "on" : "", x.label); b.type = "button";
+    b.setAttribute("aria-pressed", pieStat === x.id ? "true" : "false");
+    b.addEventListener("click", () => { pieStat = x.id; renderPie(compute()); });
+    tabs.appendChild(b);
+  });
+  box.appendChild(tabs);
+
+  const formats = new Map();
+  duels.forEach((d) => formats.set(key(d.format || "sin formato"), clean(d.format) || "Sin formato"));
+  if (!formats.has(pieFormat)) pieFormat = "";
+  const sel = el("select", "fmt"); sel.setAttribute("aria-label", "Formato");
+  [["", "Todos los formatos"]].concat(Array.from(formats)).forEach((f) => { const o = el("option", null, f[1]); o.value = f[0]; sel.appendChild(o); });
+  sel.value = pieFormat;
+  sel.addEventListener("change", () => { pieFormat = sel.value; renderPie(compute()); });
+  box.appendChild(sel);
+
+  const decks = deckStats(st, pieFormat);
+  const title = STATS.find((x) => x.id === pieStat).label;
+  if (pieStat === "p") box.appendChild(rateList(decks));
+  else if (!Array.from(decks.values()).some((d) => d[pieStat] > 0)) box.appendChild(el("p", "note", "Todavía no hay datos para mostrar."));
+  else box.appendChild(buildPie(decks, "g", title, pieStat));
+}
+/* Los porcentajes no se reparten en un circulo: se muestran como ranking con barras. */
+function rateList(decks) {
+  const list = el("ul", "legend rates");
+  Array.from(decks.values()).sort((a, b) => (pct(b.w, b.n) - pct(a.w, a.n)) || (b.n - a.n)).slice(0, 10).forEach((d, i) => {
+    const li = legendItem(d, PIE_COLORS[i % PIE_COLORS.length], pct(d.w, d.n), d.w + " de " + d.n);
+    const bar = el("div", "rate"), fill = el("div"); fill.style.width = pct(d.w, d.n) + "%"; bar.appendChild(fill);
+    li.querySelector(".info").appendChild(bar);
+    list.appendChild(li);
+    loadArt(d);
+  });
+  return list;
+}
+function buildPie(decks, uid, title, stat) {
+  const all = Array.from(decks.values()).filter((d) => d[stat] > 0).sort((a, b) => (b[stat] - a[stat]) || (b.n - a.n));
+  const top = all.slice(0, 7), rest = all.slice(7);
+  if (rest.length) top.push(rest.reduce((o, d) => ({ name: o.name, n: o.n + d.n, w: o.w + d.w, l: o.l + d.l, others: true }), { name: "Otros", n: 0, w: 0, l: 0, others: true }));
+  const total = top.reduce((sum, d) => sum + d[stat], 0);
+
+  const chart = svg("svg", { viewBox: "-3 -3 206 206", class: "pie", role: "img", "aria-label": "Mazos: " + title });
   const legend = el("ul", "legend");
   let from = 0;
   top.forEach((d, i) => {
-    const to = from + d.n / total, sh = slice(from, to), color = PIE_COLORS[i % PIE_COLORS.length];
+    const to = from + d[stat] / total, sh = slice(from, to), color = PIE_COLORS[i % PIE_COLORS.length];
     from = to;
     const g = svg("g"), tip = svg("title");
-    tip.textContent = d.name + ": jugado " + d.n + ", ganó " + d.w;
+    tip.textContent = d.name + ": jugado " + d.n + ", ganó " + d.w + ", perdió " + d.l;
     g.appendChild(tip);
     g.appendChild(svg("path", { d: sh.d, fill: color }));
     const url = art.get(artKey(d));
@@ -264,7 +298,7 @@ function buildPie(decks, uid, title) {
     }
     g.appendChild(svg("path", { d: sh.d, fill: "none", stroke: "#fff", "stroke-width": 1.5, "stroke-linejoin": "round" }));
     chart.appendChild(g);
-    legend.appendChild(legendItem(d, color, Math.round((d.n / total) * 1000) / 10));
+    legend.appendChild(legendItem(d, color, Math.round((d[stat] / total) * 1000) / 10, d[stat]));
     dropTarget(g, d);
     loadArt(d);
   });
