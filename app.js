@@ -573,9 +573,52 @@ async function drawDeck(list) {
       const label = cardInfo[id] ? cardInfo[id].name : "Carta " + id;
       const c = el("div", "dk-card", label); c.title = label; grid.appendChild(c);
       if (n > 1) c.appendChild(el("i", null, "x" + n));
-      cardImage(id).then((url) => { if (!url) return; const img = el("img"); img.src = url; img.alt = label; img.onerror = () => img.remove(); c.insertBefore(img, c.querySelector("i")); });
+      cardImage(id).then((url) => {
+        if (url) { const img = el("img"); img.src = url; img.alt = label; img.onerror = () => img.remove(); c.insertBefore(img, c.querySelector("i")); return; }
+        if (cardInfo[id] || turn !== dkDraw) return;
+        // Codigo que la base no conoce: se puede indicar a mano cual es.
+        const ask = el("button", "small ask", "¿Cuál es?"); ask.type = "button";
+        ask.addEventListener("click", () => identify(id, list));
+        c.appendChild(ask);
+      });
     });
   }
+}
+/* El usuario busca la carta por nombre y su imagen queda guardada para ese codigo, para todos. */
+function identify(unknown, list) {
+  const view = $("#dkView");
+  const old = view.querySelector(".identify"); if (old) old.remove();
+  const box = el("div", "identify");
+  const lab = el("label", "f", "¿Qué carta es el código " + unknown + "? Escribí su nombre en inglés"), input = el("input"); input.type = "text"; lab.appendChild(input);
+  const go = el("button", "small", "Buscar"); go.type = "button";
+  const found = el("div", "dk-cards"), msg = el("p", "note");
+  box.appendChild(lab); box.appendChild(go); box.appendChild(msg); box.appendChild(found);
+  view.prepend(box);
+  const run = async () => {
+    const q = clean(input.value); if (!q) return;
+    found.textContent = ""; msg.textContent = "Buscando…";
+    try {
+      const r = await fetch("https://db.ygoprodeck.com/api/v7/cardinfo.php?num=12&offset=0&fname=" + encodeURIComponent(q));
+      const cards = r.ok ? (await r.json()).data || [] : [];
+      msg.textContent = cards.length ? "Tocá la carta correcta." : "No encontré cartas con ese nombre.";
+      cards.forEach((card) => {
+        const real = card.card_images[0].id;
+        const b = el("button", "dk-card", card.name); b.type = "button"; b.title = card.name; found.appendChild(b);
+        cardImage(real).then((url) => { if (!url) return; const img = el("img"); img.src = url; img.alt = card.name; b.appendChild(img); });
+        b.addEventListener("click", async () => {
+          msg.textContent = "Guardando…";
+          const url = await fetchArt(real, "cards_small", "c" + unknown);
+          if (!url) { msg.textContent = "No se pudo guardar la imagen."; return; }
+          art.set("c" + unknown, url);
+          drawDeck(list);
+        });
+      });
+    } catch (e) { msg.textContent = "No se pudo buscar: " + e.message; }
+  };
+  go.addEventListener("click", run);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } });
+  input.focus();
+  box.scrollIntoView({ block: "nearest" });
 }
 async function storeDeck(list) {
   const msg = $("#dkStatus");

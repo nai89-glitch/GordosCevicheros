@@ -210,3 +210,6 @@ nav { justify-content: safe center; }
 .tip p { margin: 0; white-space: pre-line; max-height: 50vh; overflow: hidden; }
 .tip-foot { display: flex; justify-content: space-between; gap: 10px; }
 @media (hover: hover) { .cardinfo { display: none; } }
+.identify { display: grid; gap: 8px; border: 1px solid var(--accent-text); border-radius: 6px; padding: 10px; margin-bottom: 12px; }
+.identify button.small { justify-self: start; }
+.dk-card .ask { position: absolute; left: 2px; right: 2px; bottom: 16px; padding: 2px; font-size: .65rem; }
