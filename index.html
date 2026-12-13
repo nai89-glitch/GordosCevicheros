@@ -98,6 +98,19 @@ select#profileSel { max-width: 320px; margin-bottom: 14px; }
 .combo-opt .hint { color: var(--muted); font-size: .75rem; white-space: nowrap; }
 .combo-opt .avatar { width: 24px; height: 24px; }
 .combo-msg { color: var(--muted); font-size: .8rem; padding: 8px; }
+.pie-wrap { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); align-items: center; }
+@media (min-width: 720px) { .pie-wrap { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } .pie { order: 2; } }
+.pie { order: -1; display: block; width: 100%; max-width: 460px; height: auto; margin: 0 auto; }
+.legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.legend li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.legend div.info { min-width: 0; }
+.legend b { display: block; font-family: var(--font-display); font-size: 1.35rem; line-height: 1.15; letter-spacing: .03em; text-transform: uppercase; overflow-wrap: anywhere; text-shadow: 0 0 10px rgba(40,130,255,.8); }
+.legend span, .legend label { color: var(--muted); font-size: .82rem; }
+.legend label { white-space: nowrap; color: var(--accent-text); cursor: pointer; text-decoration: underline; margin-left: 8px; }
+.legend label:focus-within { outline: 2px solid var(--accent-text); }
+.legend input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.art { flex: none; width: 46px; height: 46px; border-radius: 50%; overflow: hidden; background: var(--surface-2); border: 2px solid #fff; display: grid; place-items: center; font-family: var(--font-display); color: var(--accent-text); }
+.art img { width: 100%; height: 100%; object-fit: cover; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 </style>
 </head>
@@ -133,11 +146,9 @@ select#profileSel { max-width: 320px; margin-bottom: 14px; }
 
     <section class="view" id="view-general">
       <div class="panel"><h2>Resumen</h2><div id="g-tiles"></div><div id="g-formats"></div></div>
+      <div class="panel"><h2>Mazos jugados</h2><div id="g-decks"></div></div>
       <div class="panel"><h2>Ranking de jugadores</h2><div id="g-rank"></div></div>
-      <div class="grid2">
-        <div class="panel"><h2>Mazos con más victorias</h2><div id="g-decks"></div></div>
-        <div class="panel"><h2>Parejas Tag</h2><div id="g-pairs"></div></div>
-      </div>
+      <div class="panel"><h2>Parejas Tag</h2><div id="g-pairs"></div></div>
     </section>
 
     <section class="view" id="view-new" hidden>
@@ -324,6 +335,135 @@ function voteTotals() {
   return m;
 }
 
+/* ---------- imagenes de los mazos ----------
+   Cada imagen se baja UNA vez de YGOPRODeck y se guarda en Supabase (bucket "cartas"),
+   porque ellos no permiten enlazar sus imagenes directamente. */
+const ART_BUCKET = "cartas";
+const art = new Map();               // mazo -> direccion de la imagen ("" = no hay)
+const artBusy = new Set();
+let artQueue = Promise.resolve();
+const artId = (name) => norm(name).replace(/[^a-z0-9]/g, (c) => "-" + c.codePointAt(0).toString(16)) || "mazo";
+const artUrl = (id) => sb.storage.from(ART_BUCKET).getPublicUrl(id + ".jpg").data.publicUrl;
+const exists = (url) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(true); i.onerror = () => ok(false); i.src = url; });
+
+async function findCard(name) {
+  for (const param of ["archetype", "fname"]) {
+    const r = await fetch("https://db.ygoprodeck.com/api/v7/cardinfo.php?" + param + "=" + encodeURIComponent(name));
+    if (!r.ok) continue;
+    const cards = (await r.json()).data || [];
+    // El monstruo con mas ATK que lleve el nombre del mazo suele ser la "cara" del mazo.
+    const score = (c) => (/Monster/.test(c.type) ? 20000 : 0) + (norm(c.name).includes(norm(name)) ? 10000 : 0) + (c.atk || 0);
+    cards.sort((a, b) => score(b) - score(a));
+    if (cards.length) return cards[0].card_images[0].image_url_cropped;
+  }
+  return "";
+}
+async function saveArt(id, blob) {
+  const r = await sb.storage.from(ART_BUCKET).upload(id + ".jpg", blob, { upsert: true, contentType: blob.type, cacheControl: "3600" });
+  if (r.error) throw r.error;
+  return artUrl(id) + "?v=" + Date.now();
+}
+function paintArt(box, name) {
+  const url = art.get(artId(name));
+  box.textContent = "";
+  if (url) { const i = el("img"); i.src = url; i.alt = "Carta de " + name; box.appendChild(i); }
+  else box.textContent = clean(name).slice(0, 2).toUpperCase();
+}
+function repaint() { renderPie(compute()); }
+function loadArt(name) {
+  const id = artId(name);
+  if (art.has(id) || artBusy.has(id)) return;
+  artBusy.add(id);
+  artQueue = artQueue.then(async () => {
+    let url = "";
+    try {
+      if (await exists(artUrl(id))) url = artUrl(id);
+      else {
+        const src = await findCard(name);
+        if (src) { const img = await fetch(src); if (img.ok) url = await saveArt(id, await img.blob()); }
+      }
+    } catch (e) { console.warn("Sin imagen para " + name, e); }
+    if (!art.get(id)) art.set(id, url);
+    artBusy.delete(id); repaint();
+  });
+}
+/* Recorta al centro y achica la imagen que sube el usuario. */
+async function squareJpeg(file) {
+  const bmp = await createImageBitmap(file), side = Math.min(bmp.width, bmp.height);
+  const c = el("canvas"); c.width = c.height = 400;
+  c.getContext("2d").drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 400, 400);
+  return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+}
+/* Grafico circular: cada porcion es un mazo, del tamaño de las veces que se jugo. */
+const SVGNS = "http://www.w3.org/2000/svg";
+const PIE_COLORS = ["#603cba", "#1f6fb2", "#0f8a72", "#a8481f", "#9c2f6b", "#5c6b1e", "#8a6a12", "#3f4f6b"];
+function svg(tag, attrs) { const n = document.createElementNS(SVGNS, tag); Object.keys(attrs || {}).forEach((k) => n.setAttribute(k, attrs[k])); return n; }
+
+/* Forma de una porcion (from y to van de 0 a 1) y el cuadrado que la cubre. */
+function slice(from, to) {
+  const R = 100, pt = (f) => [100 + R * Math.sin(f * 2 * Math.PI), 100 - R * Math.cos(f * 2 * Math.PI)];
+  if (to - from > 0.999) return { d: "M100 0A100 100 0 1 1 99.99 0Z", x: 0, y: 0, side: 200 };
+  const p1 = pt(from), p2 = pt(to);
+  const pts = [[100, 100], p1, p2].concat([0, 0.25, 0.5, 0.75].filter((f) => f > from && f < to).map(pt));
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const side = Math.max(x1 - x0, y1 - y0);
+  return { d: "M100 100L" + p1.join(" ") + "A100 100 0 " + (to - from > 0.5 ? 1 : 0) + " 1 " + p2.join(" ") + "Z",
+    x: (x0 + x1 - side) / 2, y: (y0 + y1 - side) / 2, side: side };
+}
+function legendItem(d, color, canChange) {
+  const li = el("li");
+  const face = el("div", "art"); face.style.background = color;
+  if (canChange) paintArt(face, d.name);
+  li.appendChild(face);
+  const info = el("div", "info");
+  info.appendChild(el("b", null, d.name + " - " + d.n));
+  info.appendChild(el("span", null, "Jugado " + d.n + (d.n === 1 ? " vez" : " veces") + " · ganó " + d.w + " (" + pct(d.w, d.n) + "%)"));
+  if (canChange) {
+    const lab = el("label", null, "Cambiar imagen"), file = el("input"); file.type = "file"; file.accept = "image/*";
+    file.addEventListener("change", async () => {
+      if (!file.files[0]) return;
+      try { art.set(artId(d.name), await saveArt(artId(d.name), await squareJpeg(file.files[0]))); repaint(); banner(""); }
+      catch (e) { banner("No se pudo guardar la imagen: " + e.message + ". Revisá que corriste cartas.sql."); }
+    });
+    lab.appendChild(file); info.appendChild(lab);
+  }
+  li.appendChild(info);
+  return li;
+}
+function renderPie(st) {
+  const box = $("#g-decks"); box.textContent = "";
+  if (!duels.length) return;
+  const all = Array.from(st.decks.values()).sort((a, b) => (b.n - a.n) || (b.w - a.w));
+  if (!all.length) { box.appendChild(el("p", "note", "Anotá el mazo en cada duelo y acá se arma el gráfico.")); return; }
+  const top = all.slice(0, 7), rest = all.slice(7);
+  if (rest.length) top.push(rest.reduce((o, d) => ({ name: o.name, n: o.n + d.n, w: o.w + d.w, others: true }), { name: "Otros", n: 0, w: 0, others: true }));
+  const total = top.reduce((sum, d) => sum + d.n, 0);
+
+  const chart = svg("svg", { viewBox: "-3 -3 206 206", class: "pie", role: "img", "aria-label": "Veces que se jugó cada mazo" });
+  const legend = el("ul", "legend");
+  let from = 0;
+  top.forEach((d, i) => {
+    const to = from + d.n / total, sh = slice(from, to), color = PIE_COLORS[i % PIE_COLORS.length];
+    from = to;
+    const g = svg("g"), tip = svg("title");
+    tip.textContent = d.name + ": jugado " + d.n + ", ganó " + d.w;
+    g.appendChild(tip);
+    g.appendChild(svg("path", { d: sh.d, fill: color }));
+    const url = d.others ? "" : art.get(artId(d.name));
+    if (url) {
+      const clip = svg("clipPath", { id: "porcion" + i }); clip.appendChild(svg("path", { d: sh.d })); g.appendChild(clip);
+      g.appendChild(svg("image", { href: url, x: sh.x, y: sh.y, width: sh.side, height: sh.side, preserveAspectRatio: "xMidYMid slice", "clip-path": "url(#porcion" + i + ")" }));
+    }
+    g.appendChild(svg("path", { d: sh.d, fill: "none", stroke: "#fff", "stroke-width": 1.5, "stroke-linejoin": "round" }));
+    chart.appendChild(g);
+    legend.appendChild(legendItem(d, color, !d.others));
+    if (!d.others) loadArt(d.name);
+  });
+  chart.appendChild(svg("circle", { cx: 100, cy: 100, r: 101, fill: "none", stroke: "#fff", "stroke-width": 3 }));
+  const wrap = el("div", "pie-wrap"); wrap.appendChild(legend); wrap.appendChild(chart); box.appendChild(wrap);
+}
+
 /* ---------- vistas ---------- */
 function renderGeneral(st) {
   const tiles = $("#g-tiles"); tiles.textContent = "";
@@ -354,10 +494,7 @@ function renderGeneral(st) {
     return tr;
   })));
 
-  const dbox = $("#g-decks"); dbox.textContent = "";
-  const ds = Array.from(st.decks.values()).sort((a, b) => (b.w - a.w) || (pct(b.w, b.n) - pct(a.w, a.n)) || (b.n - a.n)).slice(0, 8);
-  if (!ds.length) dbox.appendChild(el("p", "note", "Anotá el mazo en cada duelo y acá se ve cuáles ganan más."));
-  else dbox.appendChild(table(["Mazo", "Usos", "G", "% G"], ds.map((d) => { const tr = el("tr"); tr.appendChild(cell(d.name, "name")); tr.appendChild(cell(d.n)); tr.appendChild(cell(d.w)); tr.appendChild(cell(pct(d.w, d.n) + "%")); return tr; })));
+  renderPie(st);
 
   const pbox = $("#g-pairs"); pbox.textContent = "";
   const ps = Array.from(st.pairs.values()).sort((a, b) => (b.w - a.w) || (pct(b.w, b.n) - pct(a.w, a.n)) || (b.n - a.n)).slice(0, 8);
