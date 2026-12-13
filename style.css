@@ -160,3 +160,26 @@ select.fmt { max-width: 280px; margin-bottom: 14px; }
 .rates .info { flex: 1; }
 .rate { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 4px; }
 .rate div { height: 100%; background: var(--win); }
+
+/* ---------- pantallas anchas: todo mas horizontal y compacto ---------- */
+.head-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.head-row h2 { margin: 0; }
+.quick-top, .sides, .finish { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.finish button.primary { min-width: 200px; }
+@media (min-width: 900px) {
+  .wrap, header { max-width: 1280px; }
+  .quick-top { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sides { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .finish { grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; }
+  #view-new .panel { padding: 14px 16px; }
+  #duelForm { gap: 10px; }
+  #duelForm input[type=text], #duelForm select { padding: 7px 10px; }
+  #duelForm fieldset { padding: 8px 12px 10px; gap: 8px; }
+  header { min-height: 52px; }
+  header h1 { padding: 8px 0; }
+  .topbar { margin-bottom: 12px; }
+  .rank-row { margin-bottom: 16px; }
+  .home .hero { min-height: 130px; }
+  .hero em { font-size: 3rem; }
+  .side-links { gap: 8px; }
+}

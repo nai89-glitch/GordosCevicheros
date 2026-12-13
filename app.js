@@ -930,6 +930,24 @@ function sendDiscord(text) {
   fetch(DISCORD_WEBHOOK, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: text }) }).catch(() => {});
 }
 
+/* Carga de nuevo jugadores, mazos y formato del duelo mas reciente, para la revancha. */
+$("#repeat").addEventListener("click", () => {
+  const d = rooms.concat(duels).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0];
+  if (!d) { setStatus("Todavía no hay ningún duelo para repetir.", "err"); return; }
+  $("#kind").value = d.kind; $("#format").value = d.format || "";
+  if (d.platform) $("#platform").value = d.platform;
+  ["a", "b"].forEach((side) => {
+    (d.duel_players || []).filter((p) => p.side === side).forEach((p, i) => {
+      const input = $("#" + side + (i + 1));
+      input.value = (p.user_id && profileName(p.user_id)) || p.player_name;
+      if (p.user_id) input.dataset.uid = p.user_id; else delete input.dataset.uid;
+      $("#" + side + (i + 1) + "d").value = p.deck || "";
+    });
+  });
+  document.querySelectorAll("input[name=winner]").forEach((x) => { x.checked = false; });
+  syncLabels(); setStatus("Listo, cargué el último duelo.", "ok");
+});
+
 $("#duelForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!sb || !me) { setStatus("Tenés que entrar con Discord primero.", "err"); return; }
