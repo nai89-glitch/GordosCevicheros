@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <div class="topbar">
@@ -177,10 +177,24 @@
         <div id="p-head" style="margin-top:12px"></div>
         <div id="p-tiles"></div>
       </div>
+      <div class="panel" id="p-savedPanel">
+        <h2>Mazos subidos</h2>
+        <details id="upBox" class="bar" hidden><summary>Subir un mazo</summary>
+          <form id="upForm">
+            <label class="f" for="upName">Nombre del mazo<input type="text" id="upName" maxlength="40"></label>
+            <label class="f" for="upFile">Archivo .ydk<input type="file" id="upFile" accept=".ydk,.txt"></label>
+            <label class="f" for="upText">O pegá el código de Omega<textarea id="upText" rows="3"></textarea></label>
+            <div class="actions"><button type="submit" class="solid">Subir</button></div>
+          </form>
+        </details>
+        <p class="status" id="upStatus" role="status"></p>
+        <div id="p-saved"></div>
+      </div>
       <div class="grid2">
         <div class="panel"><h2>Mazos que usa</h2><div id="p-decks"></div></div>
         <div class="panel"><h2>Últimos duelos</h2><div id="p-recent"></div></div>
       </div>
+      <div class="actions"><button type="button" class="small" id="backup">Descargar respaldo</button><span class="note">Copia de duelos, mazos y listas. Conviene bajarla una vez al mes.</span></div>
     </section>
 
     <section class="view" id="view-decks" hidden>
@@ -259,6 +273,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body>
 </html>

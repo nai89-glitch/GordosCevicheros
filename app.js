@@ -22,7 +22,7 @@ function fmtDate(iso) {
 function safeImg(url) { return typeof url === "string" && url.indexOf("https://") === 0 ? url : ""; }
 
 let session = null, me = null;
-let profiles = [], duels = [], rooms = [], votes = [];
+let profiles = [], duels = [], rooms = [], votes = [], uploaded = [];
 let view = "general", profileIdent = null, armed = null, armTimer = null, prefilled = false;
 
 function banner(msg) { const b = $("#banner"); b.textContent = msg || ""; b.hidden = !msg; }
@@ -564,6 +564,7 @@ function deckButtons(d) {
 }
 function openDeck(p, name) {
   dkPlayer = p;
+  $("#dkForm").hidden = false;
   $("#dkForm").reset();
   $("#dkTitle").textContent = "Mazo de " + name;
   $("#dkName").value = p.deck || "";
@@ -868,6 +869,115 @@ $("#pfForm").addEventListener("submit", async (e) => {
   $("#pfDlg").close(); profileOptionsSig = ""; await load(); showMyHeader();
 });
 
+/* ---------- mazos subidos a cada perfil ---------- */
+async function omegaCode(cards) {
+  const main = cards.main.concat(cards.extra), ids = main.concat(cards.side);
+  const buf = new Uint8Array(2 + 4 * ids.length), view = new DataView(buf.buffer);
+  buf[0] = main.length; buf[1] = cards.side.length;
+  ids.forEach((id, i) => view.setUint32(2 + 4 * i, id, true));
+  const out = await new Response(new Blob([buf]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
+  return btoa(String.fromCharCode.apply(null, new Uint8Array(out)));
+}
+async function copyDeck(d, button) {
+  const code = await omegaCode(d.cards);
+  try { await navigator.clipboard.writeText(code); button.textContent = "¡Copiado!"; setTimeout(() => { button.textContent = "Copiar para Omega"; }, 2500); }
+  catch (e) { window.prompt("Copiá este código y pegalo en Omega:", code); }
+}
+function viewDeck(d) {
+  dkPlayer = null;
+  $("#dkForm").hidden = true;
+  $("#dkTitle").textContent = d.name;
+  drawDeck(d.cards);
+  $("#deckDlg").showModal();
+}
+let armedDeck = null;
+function renderUploaded() {
+  const box = $("#p-saved"); box.textContent = "";
+  const owner = profileIdent && profileIdent.indexOf("u:") === 0 ? profileIdent.slice(2) : null;
+  const mine = !!me && owner === me.id;
+  $("#p-savedPanel").hidden = !owner;
+  $("#upBox").hidden = !mine;
+  if (!owner) return;
+  const list = uploaded.filter((d) => d.owner === owner);
+  if (!list.length) { box.appendChild(el("p", "note", mine ? "Todavía no subiste mazos." : "Todavía no subió mazos.")); return; }
+  const grid = el("div", "mydecks");
+  list.forEach((d) => {
+    const item = el("div", "mydeck");
+    const cover = el("button", "cover"); cover.type = "button"; cover.setAttribute("aria-label", "Ver las cartas de " + d.name);
+    cover.addEventListener("click", () => viewDeck(d));
+    const first = d.cards.extra[0] || d.cards.main[0];
+    if (first) cardImage(first).then((url) => { if (!url) return; const img = el("img"); img.src = url; img.alt = ""; img.onerror = () => img.remove(); cover.appendChild(img); });
+    item.appendChild(cover);
+    const info = el("div", "mdinfo");
+    info.appendChild(el("b", null, d.name));
+    info.appendChild(el("span", "note", "Main " + d.cards.main.length + " · Extra " + d.cards.extra.length + " · Side " + d.cards.side.length));
+    const tools = el("div", "tools");
+    const copy = el("button", "small solid", "Copiar para Omega"); copy.type = "button"; copy.addEventListener("click", () => copyDeck(d, copy)); tools.appendChild(copy);
+    const see = el("button", "small", "Ver cartas"); see.type = "button"; see.addEventListener("click", () => viewDeck(d)); tools.appendChild(see);
+    if (mine) {
+      const del = el("button", "small", armedDeck === d.id ? "¿Seguro?" : "Borrar"); del.type = "button";
+      del.addEventListener("click", async () => {
+        if (armedDeck !== d.id) { armedDeck = d.id; del.textContent = "¿Seguro?"; setTimeout(() => { armedDeck = null; del.textContent = "Borrar"; }, 4000); return; }
+        armedDeck = null;
+        const r = await sb.from("saved_decks").delete().eq("id", d.id);
+        if (r.error) banner("No se pudo borrar el mazo: " + r.error.message);
+        await load();
+      });
+      tools.appendChild(del);
+    }
+    info.appendChild(tools);
+    item.appendChild(info);
+    grid.appendChild(item);
+  });
+  box.appendChild(grid);
+}
+function upMsg(text, kind) { const m = $("#upStatus"); m.textContent = text || ""; m.className = "status" + (kind ? " " + kind : ""); }
+$("#upFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  $("#upText").value = (await f.text()).slice(0, 5000);
+  if (!clean($("#upName").value)) $("#upName").value = f.name.replace(/\.(ydk|txt)$/i, "").slice(0, 40);
+});
+$("#upForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = clean($("#upName").value), text = $("#upText").value.trim();
+  if (!name || !text) return upMsg("Poné un nombre y el mazo.", "err");
+  upMsg("Guardando…");
+  try {
+    const list = await parseDeck(text);
+    // El codigo de Omega trae el Extra mezclado con el Main: se separa mirando el tipo de cada carta.
+    try { await fetchCards(Array.from(new Set(list.main)).filter((id) => !cardInfo[id])); } catch (x) {}
+    const isExtra = (id) => cardInfo[id] && cardInfo[id].extra;
+    const cards = { main: list.main.filter((id) => !isExtra(id)), extra: list.extra.concat(list.main.filter(isExtra)), side: list.side };
+    const r = await sb.from("saved_decks").insert({ name: name, format: "tcg", cards: cards });
+    if (r.error) throw r.error;
+    $("#upForm").reset(); $("#upBox").open = false; upMsg("Mazo subido.", "ok");
+    await load();
+  } catch (err) { upMsg(err.message, "err"); }
+});
+document.querySelector("nav button[data-view=profile]").addEventListener("click", () => load());
+
+/* ---------- respaldo ---------- */
+async function everything(table, columns) {
+  let out = [];
+  for (let from = 0; ; from += 1000) {          // Supabase entrega de a 1000 filas
+    const r = await sb.from(table).select(columns).range(from, from + 999);
+    if (r.error) throw new Error(table + ": " + r.error.message);
+    out = out.concat(r.data);
+    if (r.data.length < 1000) return out;
+  }
+}
+$("#backup").addEventListener("click", async () => {
+  const btn = $("#backup"); btn.disabled = true; btn.textContent = "Preparando…";
+  try {
+    const copy = { fecha: new Date().toISOString() };
+    for (const t of [["profiles", "*"], ["duels", "*"], ["duel_players", "*"], ["confirmations", "*"], ["deck_votes", "*"], ["saved_decks", "*"], ["banlists", "*"]]) copy[t[0]] = await everything(t[0], t[1]);
+    const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(copy, null, 1)], { type: "application/json" }));
+    a.download = "respaldo-gordos-" + copy.fecha.slice(0, 10) + ".json"; a.click(); URL.revokeObjectURL(a.href);
+    banner("");
+  } catch (e) { banner("No se pudo hacer el respaldo: " + e.message); }
+  btn.disabled = false; btn.textContent = "Descargar respaldo";
+});
+
 function renderDecks(st) {
   const box = $("#d-list"); box.textContent = "";
   const vt = voteTotals();
@@ -895,7 +1005,7 @@ function updateLists(st) {
 
 function renderAll() {
   const st = compute();
-  renderRooms(); renderGeneral(st); renderHistory(); renderProfile(st); renderDecks(st); updateLists(st);
+  renderRooms(); renderGeneral(st); renderHistory(); renderProfile(st); renderUploaded(); renderDecks(st); updateLists(st);
   if (me && !prefilled && !$("#a1").value) {
     const n = profileName(me.id); if (n) { $("#a1").value = n; $("#a1").dataset.uid = me.id; prefilled = true; syncLabels(); }
   }
@@ -907,11 +1017,13 @@ async function load() {
   const res = await Promise.all([
     sb.from("profiles").select("*"),
     sb.from("duels").select("*, duel_players(*), confirmations(user_id)").order("created_at", { ascending: false }).limit(500),
-    sb.from("deck_votes").select("*")
+    sb.from("deck_votes").select("*"),
+    sb.from("saved_decks").select("*").order("created_at", { ascending: false }).limit(500)
   ]);
   const err = res[0].error || res[1].error || res[2].error;
   if (err) { banner("No se pudieron leer los datos: " + err.message + ". Revisá que corriste el archivo setup.sql."); return; }
   banner("");
+  uploaded = (res[3] && res[3].data) || [];
   profiles = res[0].data || []; const all = res[1].data || [];
   rooms = all.filter((d) => d.winner === "pending"); duels = all.filter((d) => d.winner !== "pending"); votes = res[2].data || [];
   renderAll();
