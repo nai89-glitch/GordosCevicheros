@@ -418,15 +418,37 @@ function sideNames(d, side) {
 }
 function profileName(id) { const p = profiles.find((x) => x.id === id); return p ? p.name : ""; }
 
+/* Un lado del duelo: VICTORY / DEFEAT y sus jugadores. Los registrados llevan foto; los invitados solo el nombre. */
+function sideCard(d, side) {
+  const result = d.winner === "draw" ? "draw" : d.winner === side ? "win" : "loss";
+  const box = el("div", "side " + result);
+  box.appendChild(el("strong", "result", { win: "Victory", loss: "Defeat", draw: "Draw" }[result]));
+  (d.duel_players || []).filter((p) => p.side === side).forEach((p) => {
+    const prof = p.user_id ? profiles.find((x) => x.id === p.user_id) : null;
+    const name = (prof && prof.name) || p.player_name;
+    const row = el("div", "player");
+    if (p.user_id) {
+      const face = el("span", "face", Array.from(name)[0].toUpperCase());
+      const url = safeImg(prof && prof.avatar_url);
+      if (url) { const img = el("img"); img.src = url; img.alt = ""; img.onerror = () => img.remove(); face.appendChild(img); }
+      row.appendChild(face);
+    }
+    const who = el("div", "who");
+    who.appendChild(el("b", null, name));
+    if (p.deck) who.appendChild(el("span", null, p.deck));
+    row.appendChild(who);
+    box.appendChild(row);
+  });
+  return box;
+}
 function duelItem(d) {
   const li = el("li");
-  const vs = el("div", "vs");
-  vs.appendChild(el("b", d.winner === "a" ? "w" : d.winner === "b" ? "l" : "", sideLabel(d, "a")));
-  vs.appendChild(el("span", "x", "vs"));
-  vs.appendChild(el("b", d.winner === "b" ? "w" : d.winner === "a" ? "l" : "", sideLabel(d, "b")));
+  const vs = el("div", "match");
+  vs.appendChild(sideCard(d, "a"));
+  vs.appendChild(el("span", "versus", "VS"));
+  vs.appendChild(sideCard(d, "b"));
   li.appendChild(vs);
   const meta = el("div", "meta");
-  if (d.winner === "draw") meta.appendChild(el("span", "tag", "Empate")); else meta.appendChild(el("span", null, "Ganó " + sideNames(d, d.winner)));
   if (KINDS[d.kind] && d.kind !== "1v1") meta.appendChild(el("span", "tag", KINDS[d.kind].tag));
   if (d.format) meta.appendChild(el("span", null, d.format));
   if (d.platform) meta.appendChild(el("span", null, d.platform));
