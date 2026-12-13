@@ -120,22 +120,22 @@ async function saveArt(id, blob) {
   if (r.error) throw r.error;
   return artUrl(id) + "?v=" + Date.now();
 }
-function paintArt(box, name) {
-  const url = art.get(artId(name));
+function paintArt(box, d) {
+  const name = d.name, url = art.get(artKey(d));
   box.textContent = "";
   if (url) { const i = el("img"); i.src = url; i.alt = "Carta de " + name; box.appendChild(i); }
   else box.textContent = clean(name).slice(0, 2).toUpperCase();
 }
 function repaint() { renderPie(compute()); }
-function loadArt(name) {
-  const id = artId(name);
+function loadArt(d) {
+  const name = d.name, id = artKey(d);
   if (art.has(id) || artBusy.has(id)) return;
   artBusy.add(id);
   artQueue = artQueue.then(async () => {
     let url = "";
     try {
       if (await exists(artUrl(id))) url = artUrl(id);
-      else {
+      else if (!d.others) {
         const src = await findCard(name);
         if (src) { const img = await fetch(src); if (img.ok) url = await saveArt(id, await img.blob()); }
       }
@@ -168,23 +168,21 @@ function slice(from, to) {
   return { d: "M100 100L" + p1.join(" ") + "A100 100 0 " + (to - from > 0.5 ? 1 : 0) + " 1 " + p2.join(" ") + "Z",
     x: (x0 + x1 - side) / 2, y: (y0 + y1 - side) / 2, side: side };
 }
-function legendItem(d, color, canChange) {
+/* "Otros" tiene su propia imagen, aparte de cualquier mazo que se llame igual. */
+const artKey = (d) => (d.others ? "grupo-otros" : artId(d.name));
+
+function legendItem(d, color) {
   const li = el("li");
   const face = el("div", "art"); face.style.background = color;
-  if (canChange) paintArt(face, d.name);
+  paintArt(face, d);
   li.appendChild(face);
   const info = el("div", "info");
   info.appendChild(el("b", null, d.name + " - " + d.n));
   info.appendChild(el("span", null, "Jugado " + d.n + (d.n === 1 ? " vez" : " veces") + " · ganó " + d.w + " (" + pct(d.w, d.n) + "%)"));
-  if (canChange) {
-    const lab = el("label", null, "Cambiar imagen"), file = el("input"); file.type = "file"; file.accept = "image/*";
-    file.addEventListener("change", async () => {
-      if (!file.files[0]) return;
-      try { art.set(artId(d.name), await saveArt(artId(d.name), await squareJpeg(file.files[0]))); repaint(); banner(""); }
-      catch (e) { banner("No se pudo guardar la imagen: " + e.message + ". Revisá que corriste cartas.sql."); }
-    });
-    lab.appendChild(file); info.appendChild(lab);
-  }
+  const change = el("button", "link", "Cambiar imagen"); change.type = "button";
+  change.addEventListener("click", () => openImage(d));
+  info.appendChild(change);
+  dropTarget(li, d);
   li.appendChild(info);
   return li;
 }
@@ -233,20 +231,83 @@ function buildPie(decks, uid, title) {
     tip.textContent = d.name + ": jugado " + d.n + ", ganó " + d.w;
     g.appendChild(tip);
     g.appendChild(svg("path", { d: sh.d, fill: color }));
-    const url = d.others ? "" : art.get(artId(d.name));
+    const url = art.get(artKey(d));
     if (url) {
       const clip = svg("clipPath", { id: "porcion-" + uid + "-" + i }); clip.appendChild(svg("path", { d: sh.d })); g.appendChild(clip);
       g.appendChild(svg("image", { href: url, x: sh.x, y: sh.y, width: sh.side, height: sh.side, preserveAspectRatio: "xMidYMid slice", "clip-path": "url(#porcion-" + uid + "-" + i + ")" }));
     }
     g.appendChild(svg("path", { d: sh.d, fill: "none", stroke: "#fff", "stroke-width": 1.5, "stroke-linejoin": "round" }));
     chart.appendChild(g);
-    legend.appendChild(legendItem(d, color, !d.others));
-    if (!d.others) loadArt(d.name);
+    legend.appendChild(legendItem(d, color));
+    dropTarget(g, d);
+    loadArt(d);
   });
   chart.appendChild(svg("circle", { cx: 100, cy: 100, r: 101, fill: "none", stroke: "#fff", "stroke-width": 3 }));
   const wrap = el("div", "pie-wrap"); wrap.appendChild(legend); wrap.appendChild(chart);
   return wrap;
 }
+
+/* ---------- poner imagenes: arrastrar, pegar o elegir ---------- */
+let imgDeck = null;
+function imgMsg(text, kind) { const m = $("#imgStatus"); m.textContent = text || ""; m.className = "status" + (kind ? " " + kind : ""); }
+function openImage(d) {
+  imgDeck = d;
+  $("#imgForm").reset(); imgMsg("");
+  $("#imgTitle").textContent = "Imagen de " + d.name;
+  $("#imgDlg").showModal();
+}
+const NO_IMAGE = "Esa página no deja traer la imagen así. Hacé clic derecho sobre ella, \"Copiar imagen\", y pegala acá con Ctrl+V.";
+async function setImage(d, blob) {
+  imgMsg("Guardando…");
+  try {
+    let jpg;
+    try { jpg = await squareJpeg(blob); } catch (e) { throw new Error("Eso no es una imagen que pueda abrir."); }
+    art.set(artKey(d), await saveArt(artKey(d), jpg));
+    repaint(); banner("");
+    if ($("#imgDlg").open) $("#imgDlg").close();
+  } catch (e) {
+    const text = "No se pudo guardar la imagen: " + e.message;
+    if ($("#imgDlg").open) imgMsg(text, "err"); else banner(text);
+  }
+}
+/* Algo arrastrado o pegado: un archivo, o la direccion de una imagen de otra pagina. */
+async function takeImage(d, data) {
+  const file = Array.from(data.files || []).find((f) => f.type.startsWith("image/"));
+  if (file) return setImage(d, file);
+  const html = data.getData("text/html");
+  const tag = html && new DOMParser().parseFromString(html, "text/html").querySelector("img");
+  const url = (tag && tag.getAttribute("src")) || data.getData("text/uri-list") || data.getData("text/plain");
+  if (!/^(https:\/\/|data:image\/)/.test(url || "")) return;
+  try {
+    const r = await fetch(url);
+    const blob = r.ok ? await r.blob() : null;
+    if (!blob || !blob.type.startsWith("image/")) throw new Error("no");
+    await setImage(d, blob);
+  } catch (e) { if (!$("#imgDlg").open) openImage(d); imgMsg(NO_IMAGE, "err"); }
+}
+function dropTarget(node, d) {
+  node.addEventListener("dragover", (e) => { e.preventDefault(); node.classList.add("over"); });
+  node.addEventListener("dragleave", () => node.classList.remove("over"));
+  node.addEventListener("drop", (e) => { e.preventDefault(); node.classList.remove("over"); takeImage(d, e.dataTransfer); });
+}
+/* Soltar fuera de lugar no tiene que abrir la imagen y sacarte de la pagina. */
+["dragover", "drop"].forEach((t) => window.addEventListener(t, (e) => { if (e.dataTransfer && e.dataTransfer.types.includes("Files")) e.preventDefault(); }));
+document.addEventListener("paste", (e) => {
+  if (!$("#imgDlg").open) return;
+  e.preventDefault(); takeImage(imgDeck, e.clipboardData);
+});
+dropTarget($("#imgDrop"), { get others() { return imgDeck.others; }, get name() { return imgDeck.name; } });
+$("#imgFile").addEventListener("change", (e) => { if (e.target.files[0]) setImage(imgDeck, e.target.files[0]); });
+$("#imgClose").addEventListener("click", () => $("#imgDlg").close());
+$("#imgPaste").addEventListener("click", async () => {
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((t) => t.startsWith("image/"));
+      if (type) return setImage(imgDeck, await item.getType(type));
+    }
+    imgMsg("No hay ninguna imagen copiada.", "err");
+  } catch (e) { imgMsg("El navegador no dejó leer lo copiado. Probá con Ctrl+V o elegí el archivo.", "err"); }
+});
 
 /* ---------- vistas ---------- */
 function renderGeneral(st) {

@@ -147,6 +147,16 @@
   </form>
 </dialog>
 
+<dialog id="imgDlg" aria-labelledby="imgTitle">
+  <div class="dk-head"><h2 id="imgTitle">Imagen</h2><button class="small" type="button" id="imgClose">Cerrar</button></div>
+  <form id="imgForm">
+    <div class="drop" id="imgDrop"><b>Arrastrá una imagen acá</b><span>o copiala y apretá Ctrl+V</span></div>
+    <button type="button" id="imgPaste">Pegar imagen copiada</button>
+    <label class="f" for="imgFile">O elegí un archivo<input type="file" id="imgFile" accept="image/*"></label>
+    <p class="status" id="imgStatus" role="status"></p>
+  </form>
+</dialog>
+
 <script type="module" src="app.js"></script>
 </body>
 </html>
