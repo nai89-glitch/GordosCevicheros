@@ -1,4 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
+import { initBuilder } from "./builder.js";
 
 /* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
 const SUPABASE_URL = "https://oskbyasvqhqvcktnuboa.supabase.co";        // Supabase > Project Settings > API > Project URL
@@ -103,16 +104,38 @@ const artId = (name) => norm(name).replace(/[^a-z0-9]/g, (c) => "-" + c.codePoin
 const artUrl = (id) => sb.storage.from(ART_BUCKET).getPublicUrl(id + ".jpg").data.publicUrl;
 const exists = (url) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(true); i.onerror = () => ok(false); i.src = url; });
 
-async function findCard(name) {
-  for (const param of ["archetype", "fname"]) {
-    const r = await fetch("https://db.ygoprodeck.com/api/v7/cardinfo.php?" + param + "=" + encodeURIComponent(name));
-    if (!r.ok) continue;
-    const cards = (await r.json()).data || [];
-    // El monstruo con mas ATK que lleve el nombre del mazo suele ser la "cara" del mazo.
-    const score = (c) => (/Monster/.test(c.type) ? 20000 : 0) + (norm(c.name).includes(norm(name)) ? 10000 : 0) + (c.atk || 0);
-    cards.sort((a, b) => score(b) - score(a));
-    if (cards.length) return cards[0].card_images[0].image_url_cropped;
+/* Del nombre del mazo salen varias busquedas: entero primero y despues sus partes
+   ("Snake-Eye Fiendsmith" -> "Snake-Eye", "Fiendsmith"). */
+function searchTerms(name) {
+  const words = clean(name).split(/[\s/+,]+/).filter(Boolean), out = [clean(name)];
+  for (let size = words.length - 1; size > 0; size--) {
+    for (let i = 0; i + size <= words.length; i++) {
+      const term = words.slice(i, i + size).join(" ");
+      if (norm(term).length >= 4) out.push(term);
+    }
   }
+  return out.slice(0, 6);
+}
+async function findCard(name) {
+  for (const term of searchTerms(name)) {
+    for (const param of ["archetype", "fname"]) {
+      const r = await fetch("https://db.ygoprodeck.com/api/v7/cardinfo.php?" + param + "=" + encodeURIComponent(term));
+      if (!r.ok) continue;
+      const cards = (await r.json()).data || [];
+      // El monstruo con mas ATK que lleve el nombre del mazo suele ser la "cara" del mazo.
+      const score = (c) => (/Monster/.test(c.type) ? 20000 : 0) + (norm(c.name).includes(norm(term)) ? 10000 : 0) + (c.atk || 0);
+      cards.sort((a, b) => score(b) - score(a));
+      if (cards.length) return cards[0].card_images[0].id;
+    }
+  }
+  return 0;
+}
+/* La imagen la baja la funcion "carta" de Supabase: el navegador no puede hacerlo directo. */
+let artWarned = false;
+async function fetchArt(id, tipo, file) {
+  const r = await sb.functions.invoke("carta", { body: { id: id, tipo: tipo, archivo: file } });
+  if (!r.error) return artUrl(file) + "?v=" + Date.now();
+  if (!artWarned) { artWarned = true; banner("No se pudo traer una imagen automática. Revisá que la función \"carta\" esté publicada en Supabase."); }
   return "";
 }
 async function saveArt(id, blob) {
@@ -120,24 +143,24 @@ async function saveArt(id, blob) {
   if (r.error) throw r.error;
   return artUrl(id) + "?v=" + Date.now();
 }
-function paintArt(box, name) {
-  const url = art.get(artId(name));
+function paintArt(box, d) {
+  const name = d.name, url = art.get(artKey(d));
   box.textContent = "";
   if (url) { const i = el("img"); i.src = url; i.alt = "Carta de " + name; box.appendChild(i); }
   else box.textContent = clean(name).slice(0, 2).toUpperCase();
 }
 function repaint() { renderPie(compute()); }
-function loadArt(name) {
-  const id = artId(name);
+function loadArt(d) {
+  const name = d.name, id = artKey(d);
   if (art.has(id) || artBusy.has(id)) return;
   artBusy.add(id);
   artQueue = artQueue.then(async () => {
     let url = "";
     try {
       if (await exists(artUrl(id))) url = artUrl(id);
-      else {
-        const src = await findCard(name);
-        if (src) { const img = await fetch(src); if (img.ok) url = await saveArt(id, await img.blob()); }
+      else if (!d.others) {
+        const card = await findCard(name);
+        if (card) url = await fetchArt(card, "cards_cropped", id);
       }
     } catch (e) { console.warn("Sin imagen para " + name, e); }
     if (!art.get(id)) art.set(id, url);
@@ -168,23 +191,24 @@ function slice(from, to) {
   return { d: "M100 100L" + p1.join(" ") + "A100 100 0 " + (to - from > 0.5 ? 1 : 0) + " 1 " + p2.join(" ") + "Z",
     x: (x0 + x1 - side) / 2, y: (y0 + y1 - side) / 2, side: side };
 }
-function legendItem(d, color, canChange) {
+/* "Otros" tiene su propia imagen, aparte de cualquier mazo que se llame igual. */
+const artKey = (d) => (d.others ? "grupo-otros" : artId(d.name));
+
+function legendItem(d, color, share) {
   const li = el("li");
   const face = el("div", "art"); face.style.background = color;
-  if (canChange) paintArt(face, d.name);
+  paintArt(face, d);
   li.appendChild(face);
   const info = el("div", "info");
-  info.appendChild(el("b", null, d.name + " - " + d.n));
+  const head = el("b", null, d.name + " ");
+  head.appendChild(el("small", null, "(" + d.n + ")"));
+  head.appendChild(el("em", null, " " + share + "%"));
+  info.appendChild(head);
   info.appendChild(el("span", null, "Jugado " + d.n + (d.n === 1 ? " vez" : " veces") + " · ganó " + d.w + " (" + pct(d.w, d.n) + "%)"));
-  if (canChange) {
-    const lab = el("label", null, "Cambiar imagen"), file = el("input"); file.type = "file"; file.accept = "image/*";
-    file.addEventListener("change", async () => {
-      if (!file.files[0]) return;
-      try { art.set(artId(d.name), await saveArt(artId(d.name), await squareJpeg(file.files[0]))); repaint(); banner(""); }
-      catch (e) { banner("No se pudo guardar la imagen: " + e.message + ". Revisá que corriste cartas.sql."); }
-    });
-    lab.appendChild(file); info.appendChild(lab);
-  }
+  const change = el("button", "link", "Cambiar imagen"); change.type = "button";
+  change.addEventListener("click", () => openImage(d));
+  info.appendChild(change);
+  dropTarget(li, d);
   li.appendChild(info);
   return li;
 }
@@ -233,20 +257,83 @@ function buildPie(decks, uid, title) {
     tip.textContent = d.name + ": jugado " + d.n + ", ganó " + d.w;
     g.appendChild(tip);
     g.appendChild(svg("path", { d: sh.d, fill: color }));
-    const url = d.others ? "" : art.get(artId(d.name));
+    const url = art.get(artKey(d));
     if (url) {
       const clip = svg("clipPath", { id: "porcion-" + uid + "-" + i }); clip.appendChild(svg("path", { d: sh.d })); g.appendChild(clip);
       g.appendChild(svg("image", { href: url, x: sh.x, y: sh.y, width: sh.side, height: sh.side, preserveAspectRatio: "xMidYMid slice", "clip-path": "url(#porcion-" + uid + "-" + i + ")" }));
     }
     g.appendChild(svg("path", { d: sh.d, fill: "none", stroke: "#fff", "stroke-width": 1.5, "stroke-linejoin": "round" }));
     chart.appendChild(g);
-    legend.appendChild(legendItem(d, color, !d.others));
-    if (!d.others) loadArt(d.name);
+    legend.appendChild(legendItem(d, color, Math.round((d.n / total) * 1000) / 10));
+    dropTarget(g, d);
+    loadArt(d);
   });
   chart.appendChild(svg("circle", { cx: 100, cy: 100, r: 101, fill: "none", stroke: "#fff", "stroke-width": 3 }));
   const wrap = el("div", "pie-wrap"); wrap.appendChild(legend); wrap.appendChild(chart);
   return wrap;
 }
+
+/* ---------- poner imagenes: arrastrar, pegar o elegir ---------- */
+let imgDeck = null;
+function imgMsg(text, kind) { const m = $("#imgStatus"); m.textContent = text || ""; m.className = "status" + (kind ? " " + kind : ""); }
+function openImage(d) {
+  imgDeck = d;
+  $("#imgForm").reset(); imgMsg("");
+  $("#imgTitle").textContent = "Imagen de " + d.name;
+  $("#imgDlg").showModal();
+}
+const NO_IMAGE = "Esa página no deja traer la imagen así. Hacé clic derecho sobre ella, \"Copiar imagen\", y pegala acá con Ctrl+V.";
+async function setImage(d, blob) {
+  imgMsg("Guardando…");
+  try {
+    let jpg;
+    try { jpg = await squareJpeg(blob); } catch (e) { throw new Error("Eso no es una imagen que pueda abrir."); }
+    art.set(artKey(d), await saveArt(artKey(d), jpg));
+    repaint(); banner("");
+    if ($("#imgDlg").open) $("#imgDlg").close();
+  } catch (e) {
+    const text = "No se pudo guardar la imagen: " + e.message;
+    if ($("#imgDlg").open) imgMsg(text, "err"); else banner(text);
+  }
+}
+/* Algo arrastrado o pegado: un archivo, o la direccion de una imagen de otra pagina. */
+async function takeImage(d, data) {
+  const file = Array.from(data.files || []).find((f) => f.type.startsWith("image/"));
+  if (file) return setImage(d, file);
+  const html = data.getData("text/html");
+  const tag = html && new DOMParser().parseFromString(html, "text/html").querySelector("img");
+  const url = (tag && tag.getAttribute("src")) || data.getData("text/uri-list") || data.getData("text/plain");
+  if (!/^(https:\/\/|data:image\/)/.test(url || "")) return;
+  try {
+    const r = await fetch(url);
+    const blob = r.ok ? await r.blob() : null;
+    if (!blob || !blob.type.startsWith("image/")) throw new Error("no");
+    await setImage(d, blob);
+  } catch (e) { if (!$("#imgDlg").open) openImage(d); imgMsg(NO_IMAGE, "err"); }
+}
+function dropTarget(node, d) {
+  node.addEventListener("dragover", (e) => { e.preventDefault(); node.classList.add("over"); });
+  node.addEventListener("dragleave", () => node.classList.remove("over"));
+  node.addEventListener("drop", (e) => { e.preventDefault(); node.classList.remove("over"); takeImage(d, e.dataTransfer); });
+}
+/* Soltar fuera de lugar no tiene que abrir la imagen y sacarte de la pagina. */
+["dragover", "drop"].forEach((t) => window.addEventListener(t, (e) => { if (e.dataTransfer && e.dataTransfer.types.includes("Files")) e.preventDefault(); }));
+document.addEventListener("paste", (e) => {
+  if (!$("#imgDlg").open) return;
+  e.preventDefault(); takeImage(imgDeck, e.clipboardData);
+});
+dropTarget($("#imgDrop"), { get others() { return imgDeck.others; }, get name() { return imgDeck.name; } });
+$("#imgFile").addEventListener("change", (e) => { if (e.target.files[0]) setImage(imgDeck, e.target.files[0]); });
+$("#imgClose").addEventListener("click", () => $("#imgDlg").close());
+$("#imgPaste").addEventListener("click", async () => {
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((t) => t.startsWith("image/"));
+      if (type) return setImage(imgDeck, await item.getType(type));
+    }
+    imgMsg("No hay ninguna imagen copiada.", "err");
+  } catch (e) { imgMsg("El navegador no dejó leer lo copiado. Probá con Ctrl+V o elegí el archivo.", "err"); }
+});
 
 /* ---------- vistas ---------- */
 function renderGeneral(st) {
@@ -385,7 +472,7 @@ async function fetchCards(ids) {
   }
   if (!r.ok) return;
   ((await r.json()).data || []).forEach((c) => {
-    (c.card_images || []).forEach((im) => { cardInfo[im.id] = { name: c.name, extra: /Fusion|Synchro|XYZ|Link/i.test(c.type), img: im.image_url_small }; });
+    (c.card_images || []).forEach((im) => { cardInfo[im.id] = { name: c.name, extra: /Fusion|Synchro|XYZ|Link/i.test(c.type) }; });
   });
 }
 /* Cada carta se baja una sola vez y queda guardada en el bucket "cartas". */
@@ -395,13 +482,20 @@ async function cardImage(id) {
   let url = "";
   try {
     if (await exists(artUrl(key2))) url = artUrl(key2);
-    else if (cardInfo[id]) { const r = await fetch(cardInfo[id].img); if (r.ok) url = await saveArt(key2, await r.blob()); }
+    else url = await fetchArt(id, "cards_small", key2);
   } catch (e) { console.warn("Sin imagen de la carta " + id, e); }
   art.set(key2, url);
   return url;
 }
 
-let dkPlayer = null, dkDraw = 0;
+let dkPlayer = null, dkDraw = 0, dkDecks = [];
+async function fillSavedDecks() {
+  const sel = $("#dkSaved"); sel.textContent = "";
+  const first = el("option", null, "—"); first.value = ""; sel.appendChild(first);
+  const r = builder ? await builder.saved() : null;
+  dkDecks = (r && r.data) || [];
+  dkDecks.forEach((d) => { const o = el("option", null, d.name + " (" + (profileName(d.owner) || "?") + ")"); o.value = d.id; sel.appendChild(o); });
+}
 function deckButtons(d) {
   const box = el("div", "tools");
   (d.duel_players || []).forEach((p) => {
@@ -422,6 +516,7 @@ function openDeck(p, name) {
   const dl = $("#dkNames"); dl.textContent = "";
   Array.from(compute().decks.values()).forEach((x) => { const o = el("option"); o.value = x.name; dl.appendChild(o); });
   drawDeck(p.deck_list);
+  fillSavedDecks();
   $("#deckDlg").showModal();
 }
 async function drawDeck(list) {
@@ -444,7 +539,7 @@ async function drawDeck(list) {
       const label = cardInfo[id] ? cardInfo[id].name : "Carta " + id;
       const c = el("div", "dk-card", label); c.title = label; grid.appendChild(c);
       if (n > 1) c.appendChild(el("i", null, "x" + n));
-      cardImage(id).then((url) => { if (!url) return; const img = el("img"); img.src = url; img.alt = label; c.insertBefore(img, c.querySelector("i")); });
+      cardImage(id).then((url) => { if (!url) return; const img = el("img"); img.src = url; img.alt = label; img.onerror = () => img.remove(); c.insertBefore(img, c.querySelector("i")); });
     });
   }
 }
@@ -460,6 +555,12 @@ async function storeDeck(list) {
   $("#deckDlg").close();
   await load();
 }
+$("#dkSaved").addEventListener("change", (e) => {
+  const d = dkDecks.find((x) => x.id === e.target.value);
+  if (!d) return;
+  $("#dkName").value = d.name;
+  $("#dkText").value = ["#main", ...d.cards.main, "#extra", ...d.cards.extra, "!side", ...d.cards.side].join("\n");
+});
 $("#dkClose").addEventListener("click", () => $("#deckDlg").close());
 $("#dkFile").addEventListener("change", async (e) => { const f = e.target.files[0]; if (f) $("#dkText").value = (await f.text()).slice(0, 5000); });
 $("#dkRemove").addEventListener("click", () => storeDeck({ main: [], extra: [], side: [] }));
@@ -845,6 +946,9 @@ function show(v) {
   document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.view === v ? "page" : "false"));
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+const builder = sb ? initBuilder({ sb: sb, $: $, el: el, norm: norm, clean: clean, cardImage: cardImage, parseDeck: parseDeck, profileName: profileName, me: () => me }) : null;
+document.querySelector("nav button[data-view=builder]").addEventListener("click", () => { if (builder) builder.open(); });
+document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => { document.querySelector("nav button[data-view=" + b.dataset.go + "]").click(); window.scrollTo(0, 0); }));
 $("#profileSel").addEventListener("change", (e) => { profileIdent = e.target.value; renderAll(); });
 
 function applySession(s) {

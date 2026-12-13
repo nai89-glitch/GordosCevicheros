@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,6 +14,7 @@
     <nav aria-label="Secciones" id="menu" hidden>
       <button type="button" data-view="general">General</button>
       <button type="button" data-view="new">Nuevo duelo</button>
+      <button type="button" data-view="builder">Deck builder</button>
       <button type="button" data-view="history">Historial</button>
       <button type="button" data-view="profile">Perfil</button>
       <button type="button" data-view="decks">Mazos</button>
@@ -38,6 +39,15 @@
   <main id="app" hidden>
 
     <section class="view" id="view-general">
+      <div class="home">
+        <button type="button" class="hero" data-go="new"><em>VS</em><span><b>Nuevo duelo</b><small>Abrí una sala o anotá el resultado</small></span></button>
+        <button type="button" class="hero" data-go="builder"><em>DECK</em><span><b>Deck builder</b><small>Armá y guardá tus mazos</small></span></button>
+        <div class="side-links">
+          <button type="button" data-go="history">Historial</button>
+          <button type="button" data-go="profile">Perfiles</button>
+          <button type="button" data-go="decks">Votar mazos</button>
+        </div>
+      </div>
       <div class="panel" id="roomsPanel" hidden><h2>Duelos en curso</h2><div id="g-rooms"></div></div>
       <div class="panel"><h2>Resumen</h2><div id="g-tiles"></div><div id="g-formats"></div></div>
       <div class="panel"><h2>Mazos por formato</h2><div id="g-decks"></div></div>
@@ -107,6 +117,50 @@
       </div>
     </section>
 
+    <section class="view" id="view-builder" hidden>
+      <h2 class="big">Deck builder</h2>
+      <div class="bar row2">
+        <label class="f" for="bSaved">Mazos guardados<select id="bSaved"></select></label>
+        <label class="f" for="bName">Nombre<input type="text" id="bName" maxlength="40"></label>
+      </div>
+      <div class="bar actions">
+        <button type="button" class="solid" id="bSave">Guardar</button>
+        <button type="button" id="bNew">Nuevo</button>
+        <button type="button" id="bCopy">Copiar código Omega</button>
+        <button type="button" id="bDownload">Descargar .ydk</button>
+        <button type="button" id="bDelete">Borrar</button>
+      </div>
+      <details class="bar" id="bImportBox"><summary>Importar un mazo</summary>
+        <label class="f" for="bFile">Archivo .ydk<input type="file" id="bFile" accept=".ydk,.txt"></label>
+        <label class="f" for="bImportText">O pegá el código de Omega<textarea id="bImportText" rows="2"></textarea></label>
+        <button type="button" id="bImport">Importar</button>
+      </details>
+      <p class="status" id="bStatus" role="status"></p>
+      <div class="builder">
+        <div class="panel">
+          <label class="f" for="bFormat">Formato / lista<select id="bFormat"></select></label>
+          <div class="actions" style="margin:8px 0"><button type="button" class="small" id="bNewList">Nueva lista</button><button type="button" class="small" id="bEditList" hidden>Editar lista</button></div>
+          <div class="seg2"><input type="text" id="bSearch" placeholder="Buscar cartas (en inglés)…" aria-label="Buscar cartas">
+            <button type="button" id="bTo-main" class="on">Main</button><button type="button" id="bTo-side">Side</button></div>
+          <div class="row2" style="margin:8px 0">
+            <select id="bType" aria-label="Tipo de carta"></select>
+            <select id="bSort" aria-label="Orden"><option value="name">Por nombre</option><option value="new">Más nuevas</option><option value="atk">Por ATK</option><option value="level">Por nivel</option></select>
+          </div>
+          <div class="dk-cards results" id="bResults"></div>
+          <div class="actions"><button type="button" class="small" id="bPrev">‹ Anterior</button><button type="button" class="small" id="bNext">Siguiente ›</button><span class="note" id="bPage"></span></div>
+          <p class="note cardinfo" id="bInfo"></p>
+        </div>
+        <div class="panel">
+          <p class="count" id="bCount"></p>
+          <ul class="problems" id="bProblems"></ul>
+          <div id="bDeck"></div>
+          <h3 class="dk-sec">Probar mano</h3>
+          <div class="actions" style="margin-bottom:8px"><button type="button" class="small" id="bHandNew">Robar 5</button><button type="button" class="small" id="bHandOne">Robar 1 más</button></div>
+          <div class="dk-cards" id="bHand"></div>
+        </div>
+      </div>
+    </section>
+
     <section class="view" id="view-history" hidden>
       <div class="panel"><h2>Historial</h2><div id="h-list"></div></div>
     </section>
@@ -138,6 +192,7 @@
   <div class="dk-head"><h2 id="dkTitle">Mazo</h2><button class="small" type="button" id="dkClose">Cerrar</button></div>
   <div id="dkView"></div>
   <form id="dkForm">
+    <label class="f" for="dkSaved">Usar un mazo del deck builder<select id="dkSaved"></select></label>
     <label class="f" for="dkName">Nombre del mazo<input type="text" id="dkName" maxlength="40" list="dkNames"></label>
     <datalist id="dkNames"></datalist>
     <label class="f" for="dkFile">Archivo .ydk<input type="file" id="dkFile" accept=".ydk,.txt"></label>
@@ -154,6 +209,23 @@
     <button type="button" id="imgPaste">Pegar imagen copiada</button>
     <label class="f" for="imgFile">O elegí un archivo<input type="file" id="imgFile" accept="image/*"></label>
     <p class="status" id="imgStatus" role="status"></p>
+  </form>
+</dialog>
+
+<dialog id="listDlg" aria-labelledby="lTitle">
+  <div class="dk-head"><h2 id="lTitle">Lista de cartas</h2><button class="small" type="button" id="lClose">Cerrar</button></div>
+  <form id="lForm">
+    <label class="f" for="lName">Nombre de la lista<input type="text" id="lName" maxlength="40" placeholder="Ej: Trinity, Genesis Nawel"></label>
+    <label class="f" for="lMode">Cómo funciona<select id="lMode"><option value="limits">Prohibidas y limitadas</option><option value="points">Por puntos</option><option value="trinity">Trinity</option></select></label>
+    <div class="row2">
+      <label class="f" for="lMin">Mínimo de cartas en el Main<input type="text" inputmode="numeric" id="lMin"></label>
+      <label class="f" for="lCap" id="lCapBox">Puntos máximos<input type="text" inputmode="numeric" id="lCap"></label>
+    </div>
+    <p class="note">Una carta por línea, con su nombre en inglés.</p>
+    <div id="lFields"></div>
+    <label class="f" for="lFile">O importá un archivo .lflist.conf<input type="file" id="lFile" accept=".conf,.txt"></label>
+    <div class="actions"><button class="primary" type="submit">Guardar lista</button><button type="button" id="lDelete">Borrar lista</button></div>
+    <p class="status" id="lStatus" role="status"></p>
   </form>
 </dialog>
 
