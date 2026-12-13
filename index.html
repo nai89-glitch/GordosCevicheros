@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Libro de duelos</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #0f1220; --surface: #171b2e; --surface-2: #1f2440; --fg: #e9ebf7; --muted: #9aa1c2;
+  --line: #2b3253; --accent: #e2b94f; --accent-ink: #1a1500; --win: #4cc38a; --loss: #ec7b72;
+  --font-display: "Barlow Condensed", "Arial Narrow", Impact, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f3f4fa; --surface: #ffffff; --surface-2: #eceef8; --fg: #14172b; --muted: #535a7c;
+    --line: #d5d9ec; --accent: #8a5f00; --accent-ink: #ffffff; --win: #11794b; --loss: #b3382f;
+    color-scheme: light;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.45; }
+.wrap { max-width: 1000px; margin: 0 auto; padding: 18px 16px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: 2.2rem; letter-spacing: .02em; line-height: 1; margin: 0; text-transform: uppercase; }
+h1 span { color: var(--accent); }
+h2 { font-family: var(--font-display); font-weight: 600; font-size: 1.2rem; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 12px; color: var(--muted); }
+.userbox { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--surface-2); object-fit: cover; flex: none; }
+.avatar.big { width: 56px; height: 56px; }
+.uname { font-weight: 600; overflow-wrap: anywhere; }
+nav { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 16px; padding-bottom: 2px; }
+nav button { flex: none; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
+nav button[aria-current="page"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; margin-bottom: 16px; }
+.grid2 { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 860px) { .grid2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .grid2 .panel { margin-bottom: 0; } }
+.note { color: var(--muted); font-size: .88rem; margin: 0; }
+.status { min-height: 1.3em; font-size: .9rem; margin: 10px 0 0; }
+.status.err { color: var(--loss); } .status.ok { color: var(--win); }
+.scroll-x { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-family: var(--font-display); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: .85rem; color: var(--muted); }
+td.name { white-space: normal; font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+.pos { display: inline-block; min-width: 1.4em; color: var(--muted); font-weight: 500; }
+tr.first .pos, tr.first td.name { color: var(--accent); }
+.tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); margin-bottom: 14px; }
+.tile { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
+.tile b { display: block; font-family: var(--font-display); font-size: 1.7rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile span { color: var(--muted); font-size: .78rem; }
+form { display: grid; gap: 14px; }
+.row2 { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 520px) { .row2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+label.f { display: grid; gap: 4px; font-size: .82rem; color: var(--muted); font-weight: 500; min-width: 0; }
+input[type=text], select, textarea { width: 100%; min-width: 0; font: inherit; color: var(--fg); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+textarea { resize: vertical; min-height: 44px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0; min-width: 0; display: grid; gap: 10px; }
+legend { padding: 0 6px; font-family: var(--font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.slot { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 520px) { .slot { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.seg { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.seg label { display: block; min-width: 0; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { display: block; text-align: center; padding: 10px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); cursor: pointer; font-weight: 600; overflow-wrap: anywhere; font-size: .9rem; }
+.seg input:checked + span { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); padding: 9px 14px; font-weight: 600; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); padding: 12px 18px; font-family: var(--font-display); letter-spacing: .08em; text-transform: uppercase; font-size: 1.05rem; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.small { padding: 5px 10px; font-size: .8rem; font-weight: 500; }
+button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+ul.log { list-style: none; margin: 0; padding: 0; }
+ul.log li { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; gap: 4px; }
+ul.log li:last-child { border-bottom: 0; }
+.vs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.vs b { font-weight: 600; overflow-wrap: anywhere; }
+.vs .w { color: var(--win); } .vs .l { color: var(--muted); font-weight: 500; } .vs .x { color: var(--muted); font-size: .85rem; }
+.meta { color: var(--muted); font-size: .82rem; display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; overflow-wrap: anywhere; }
+.tag { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; align-items: center; }
+.empty strong { display: block; font-family: var(--font-display); font-size: 1.2rem; letter-spacing: .04em; text-transform: uppercase; margin-bottom: 4px; }
+.login { max-width: 420px; margin: 12vh auto 0; text-align: left; }
+.login p { color: var(--muted); }
+.discord { background: #5865f2; border-color: #5865f2; color: #fff; padding: 12px 18px; }
+select#profileSel { max-width: 320px; margin-bottom: 14px; }
+.banner { background: var(--surface-2); border: 1px solid var(--loss); color: var(--loss); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Libro de <span>duelos</span></h1>
+    <div class="userbox" id="userbox" hidden>
+      <img class="avatar" id="myAvatar" alt="" hidden>
+      <span class="uname" id="myName"></span>
+      <button class="small" id="logout" type="button">Salir</button>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <section class="panel login" id="login" hidden>
+    <h2>Entrar</h2>
+    <p>Entrá con tu cuenta de Discord para ver los duelos, anotar los tuyos y votar mazos.</p>
+    <button class="discord" id="loginBtn" type="button">Entrar con Discord</button>
+  </section>
+
+  <main id="app" hidden>
+    <nav aria-label="Secciones">
+      <button type="button" data-view="general">General</button>
+      <button type="button" data-view="new">Nuevo duelo</button>
+      <button type="button" data-view="history">Historial</button>
+      <button type="button" data-view="profile">Perfil</button>
+      <button type="button" data-view="decks">Mazos</button>
+    </nav>
+
+    <section class="view" id="view-general">
+      <div class="panel"><h2>Resumen</h2><div id="g-tiles"></div><div id="g-formats"></div></div>
+      <div class="panel"><h2>Ranking de jugadores</h2><div id="g-rank"></div></div>
+      <div class="grid2">
+        <div class="panel"><h2>Mazos con más victorias</h2><div id="g-decks"></div></div>
+        <div class="panel"><h2>Parejas Tag</h2><div id="g-pairs"></div></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-new" hidden>
+      <div class="panel">
+        <h2>Anotar duelo</h2>
+        <form id="duelForm" autocomplete="off">
+          <div class="row2">
+            <label class="f" for="kind">Tipo
+              <select id="kind"><option value="1v1">1 contra 1</option><option value="tag">Tag (2 contra 2)</option></select>
+            </label>
+            <label class="f" for="format">Formato<input type="text" id="format" list="formatsList" maxlength="40" placeholder="Ej: Genesis, Genesis Nawel, Sun"></label>
+          </div>
+          <fieldset>
+            <legend>Lado A</legend>
+            <div class="slot">
+              <label class="f" for="a1">Jugador<input type="text" id="a1" list="playersList" maxlength="30"></label>
+              <label class="f" for="a1d">Mazo<input type="text" id="a1d" list="decksList" maxlength="40"></label>
+            </div>
+            <div class="slot" id="a2box" hidden>
+              <label class="f" for="a2">Compañero<input type="text" id="a2" list="playersList" maxlength="30"></label>
+              <label class="f" for="a2d">Mazo<input type="text" id="a2d" list="decksList" maxlength="40"></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Lado B</legend>
+            <div class="slot">
+              <label class="f" for="b1">Jugador<input type="text" id="b1" list="playersList" maxlength="30"></label>
+              <label class="f" for="b1d">Mazo<input type="text" id="b1d" list="decksList" maxlength="40"></label>
+            </div>
+            <div class="slot" id="b2box" hidden>
+              <label class="f" for="b2">Compañero<input type="text" id="b2" list="playersList" maxlength="30"></label>
+              <label class="f" for="b2d">Mazo<input type="text" id="b2d" list="decksList" maxlength="40"></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Resultado</legend>
+            <div class="seg">
+              <label><input type="radio" name="winner" value="a"><span id="wat">Gana A</span></label>
+              <label><input type="radio" name="winner" value="b"><span id="wbt">Gana B</span></label>
+              <label><input type="radio" name="winner" value="draw"><span>Empate</span></label>
+            </div>
+          </fieldset>
+          <div class="row2">
+            <label class="f" for="platform">Dónde jugaron
+              <select id="platform"><option>YGOmega</option><option>Master Duel</option><option>Duel Links</option><option>Presencial</option><option>Otro</option></select>
+            </label>
+            <label class="f" for="note">Nota (opcional)<textarea id="note" maxlength="200" rows="2"></textarea></label>
+          </div>
+          <div class="actions"><button class="primary" type="submit" id="save">Guardar duelo</button></div>
+          <p class="note">Los demás pueden confirmar que lo vieron, pero no hace falta para que quede guardado.</p>
+          <p class="status" id="status" role="status"></p>
+        </form>
+        <datalist id="playersList"></datalist><datalist id="decksList"></datalist><datalist id="formatsList"></datalist>
+      </div>
+    </section>
+
+    <section class="view" id="view-history" hidden>
+      <div class="panel"><h2>Historial</h2><div id="h-list"></div></div>
+    </section>
+
+    <section class="view" id="view-profile" hidden>
+      <div class="panel">
+        <h2>Perfil</h2>
+        <label class="f" for="profileSel">Jugador<select id="profileSel"></select></label>
+        <div id="p-head" style="margin-top:12px"></div>
+        <div id="p-tiles"></div>
+      </div>
+      <div class="grid2">
+        <div class="panel"><h2>Mazos que usa</h2><div id="p-decks"></div></div>
+        <div class="panel"><h2>Últimos duelos</h2><div id="p-recent"></div></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-decks" hidden>
+      <div class="panel">
+        <h2>Mazos</h2>
+        <p class="note" style="margin-bottom:10px">Votá los mazos de los demás. Un voto por persona por mazo; tocá de nuevo para sacarlo.</p>
+        <div id="d-list"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script type="module">
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
+
+/* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
+const SUPABASE_URL = "PEGAR_AQUI";        // Supabase > Project Settings > API > Project URL
+const SUPABASE_ANON_KEY = "PEGAR_AQUI";   // Supabase > Project Settings > API > anon public key
+const DISCORD_WEBHOOK = "";               // Opcional. Dejala vacía ("") para no avisar a Discord.
+/* ====================================================================== */
+
+const configured = !SUPABASE_URL.includes("PEGAR") && !SUPABASE_ANON_KEY.includes("PEGAR");
+const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+const $ = (s) => document.querySelector(s);
+function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
+const key = (s) => clean(s).toLowerCase();
+const pct = (w, n) => (n ? Math.round((w / n) * 100) : 0);
+function fmtDate(iso) {
+  try { return new Date(iso).toLocaleString("es-UY", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
+  catch (e) { return ""; }
+}
+function safeImg(url) { return typeof url === "string" && url.indexOf("https://") === 0 ? url : ""; }
+
+let session = null, me = null;
+let profiles = [], duels = [], votes = [];
+let view = "general", profileIdent = null, armed = null, armTimer = null, prefilled = false;
+
+function banner(msg) { const b = $("#banner"); b.textContent = msg || ""; b.hidden = !msg; }
+function setStatus(msg, kind) { const s = $("#status"); s.textContent = msg || ""; s.className = "status" + (kind ? " " + kind : ""); }
+function pageUrl() { return location.href.split("#")[0]; }
+
+/* ---------- estadísticas ---------- */
+function compute() {
+  const pm = {}; profiles.forEach((p) => { pm[p.id] = p; });
+  const people = new Map(), decks = new Map(), formats = new Map(), pairs = new Map();
+  const idOf = (pl) => (pl.user_id ? "u:" + pl.user_id : "n:" + key(pl.player_name));
+  const nameOf = (pl) => (pl.user_id && pm[pl.user_id] ? pm[pl.user_id].name : pl.player_name);
+  duels.forEach((d) => {
+    const fk = key(d.format);
+    if (fk) { const f = formats.get(fk) || { name: clean(d.format), n: 0 }; f.n++; formats.set(fk, f); }
+    const sides = { a: [], b: [] };
+    (d.duel_players || []).forEach((pl) => {
+      const id = idOf(pl);
+      if (sides[pl.side]) sides[pl.side].push({ id: id, name: nameOf(pl) });
+      const res = d.winner === "draw" ? "d" : d.winner === pl.side ? "w" : "l";
+      let p = people.get(id);
+      if (!p) { p = { ident: id, name: nameOf(pl), userId: pl.user_id, n: 0, w: 0, l: 0, d: 0, decks: new Map() }; people.set(id, p); }
+      p.n++; p[res]++;
+      const dk = key(pl.deck);
+      if (dk) {
+        [p.decks, decks].forEach((m) => {
+          const e = m.get(dk) || { name: clean(pl.deck), n: 0, w: 0, l: 0, d: 0 };
+          e.n++; e[res]++; m.set(dk, e);
+        });
+      }
+    });
+    if (d.kind === "tag") {
+      ["a", "b"].forEach((side) => {
+        if (sides[side].length !== 2) return;
+        const two = sides[side].slice().sort((x, y) => (x.id < y.id ? -1 : 1));
+        const pk = two[0].id + "|" + two[1].id;
+        const e = pairs.get(pk) || { name: two[0].name + " + " + two[1].name, n: 0, w: 0 };
+        e.n++;
+        if (d.winner === side) e.w++;
+        pairs.set(pk, e);
+      });
+    }
+  });
+  return { people: people, decks: decks, formats: formats, pairs: pairs, pm: pm };
+}
+
+function table(headers, rows) {
+  const wrap = el("div", "scroll-x"), t = el("table"), thead = el("thead"), hr = el("tr");
+  headers.forEach((h) => { const th = el("th", null, h); th.scope = "col"; hr.appendChild(th); });
+  thead.appendChild(hr); t.appendChild(thead);
+  const tb = el("tbody"); rows.forEach((r) => tb.appendChild(r)); t.appendChild(tb); wrap.appendChild(t);
+  return wrap;
+}
+function emptyMsg(title, text) {
+  const e = el("div", "empty"); e.appendChild(el("strong", null, title));
+  if (text) e.appendChild(el("p", "note", text)); return e;
+}
+function cell(text, cls) { return el("td", cls || null, String(text)); }
+
+function voteTotals() {
+  const m = new Map();
+  votes.forEach((v) => {
+    const e = m.get(v.deck_key) || { up: 0, down: 0, mine: 0 };
+    if (v.value === 1) e.up++; else e.down++;
+    if (me && v.user_id === me.id) e.mine = v.value;
+    m.set(v.deck_key, e);
+  });
+  return m;
+}
+
+/* ---------- vistas ---------- */
+function renderGeneral(st) {
+  const tiles = $("#g-tiles"); tiles.textContent = "";
+  if (!duels.length) {
+    tiles.appendChild(emptyMsg("Todavía no hay duelos", "Cuando se guarde el primero aparecen acá las estadísticas."));
+    ["#g-formats", "#g-rank", "#g-decks", "#g-pairs"].forEach((s) => { $(s).textContent = ""; });
+    return;
+  }
+  const t = el("div", "tiles");
+  [[duels.length, "Duelos"], [st.people.size, "Jugadores"], [st.decks.size, "Mazos distintos"],
+   [duels.filter((d) => d.kind === "tag").length, "Duelos Tag"]].forEach((x) => {
+    const tile = el("div", "tile"); tile.appendChild(el("b", null, String(x[0]))); tile.appendChild(el("span", null, x[1])); t.appendChild(tile);
+  });
+  tiles.appendChild(t);
+
+  const fbox = $("#g-formats"); fbox.textContent = "";
+  const fm = Array.from(st.formats.values()).sort((a, b) => b.n - a.n);
+  if (fm.length) {
+    fbox.appendChild(table(["Formato", "Duelos"], fm.slice(0, 6).map((f) => { const tr = el("tr"); tr.appendChild(cell(f.name, "name")); tr.appendChild(cell(f.n)); return tr; })));
+  }
+
+  const rank = $("#g-rank"); rank.textContent = "";
+  const players = Array.from(st.people.values()).sort((a, b) => (b.w - a.w) || (pct(b.w, b.n) - pct(a.w, a.n)) || (b.n - a.n));
+  rank.appendChild(table(["Jugador", "PJ", "G", "P", "E", "% G"], players.map((p, i) => {
+    const tr = el("tr", i === 0 ? "first" : "");
+    const c0 = el("td", "name"); c0.appendChild(el("span", "pos", String(i + 1))); c0.appendChild(document.createTextNode(p.name)); tr.appendChild(c0);
+    tr.appendChild(cell(p.n)); tr.appendChild(cell(p.w)); tr.appendChild(cell(p.l)); tr.appendChild(cell(p.d)); tr.appendChild(cell(pct(p.w, p.n) + "%"));
+    return tr;
+  })));
+
+  const dbox = $("#g-decks"); dbox.textContent = "";
+  const ds = Array.from(st.decks.values()).sort((a, b) => (b.w - a.w) || (pct(b.w, b.n) - pct(a.w, a.n)) || (b.n - a.n)).slice(0, 8);
+  if (!ds.length) dbox.appendChild(el("p", "note", "Anotá el mazo en cada duelo y acá se ve cuáles ganan más."));
+  else dbox.appendChild(table(["Mazo", "Usos", "G", "% G"], ds.map((d) => { const tr = el("tr"); tr.appendChild(cell(d.name, "name")); tr.appendChild(cell(d.n)); tr.appendChild(cell(d.w)); tr.appendChild(cell(pct(d.w, d.n) + "%")); return tr; })));
+
+  const pbox = $("#g-pairs"); pbox.textContent = "";
+  const ps = Array.from(st.pairs.values()).sort((a, b) => (b.w - a.w) || (pct(b.w, b.n) - pct(a.w, a.n)) || (b.n - a.n)).slice(0, 8);
+  if (!ps.length) pbox.appendChild(el("p", "note", "Todavía no hay duelos Tag."));
+  else pbox.appendChild(table(["Pareja", "PJ", "G", "% G"], ps.map((d) => { const tr = el("tr"); tr.appendChild(cell(d.name, "name")); tr.appendChild(cell(d.n)); tr.appendChild(cell(d.w)); tr.appendChild(cell(pct(d.w, d.n) + "%")); return tr; })));
+}
+
+function sideLabel(d, side) {
+  return (d.duel_players || []).filter((p) => p.side === side).map((p) => {
+    const name = p.user_id && profileName(p.user_id) ? profileName(p.user_id) : p.player_name;
+    return p.deck ? name + " (" + p.deck + ")" : name;
+  }).join(" + ");
+}
+function sideNames(d, side) {
+  return (d.duel_players || []).filter((p) => p.side === side).map((p) => (p.user_id && profileName(p.user_id)) || p.player_name).join(" + ");
+}
+function profileName(id) { const p = profiles.find((x) => x.id === id); return p ? p.name : ""; }
+
+function duelItem(d) {
+  const li = el("li");
+  const vs = el("div", "vs");
+  vs.appendChild(el("b", d.winner === "a" ? "w" : d.winner === "b" ? "l" : "", sideLabel(d, "a")));
+  vs.appendChild(el("span", "x", "vs"));
+  vs.appendChild(el("b", d.winner === "b" ? "w" : d.winner === "a" ? "l" : "", sideLabel(d, "b")));
+  li.appendChild(vs);
+  const meta = el("div", "meta");
+  if (d.winner === "draw") meta.appendChild(el("span", "tag", "Empate")); else meta.appendChild(el("span", null, "Ganó " + sideNames(d, d.winner)));
+  if (d.kind === "tag") meta.appendChild(el("span", "tag", "Tag"));
+  if (d.format) meta.appendChild(el("span", null, d.format));
+  if (d.platform) meta.appendChild(el("span", null, d.platform));
+  meta.appendChild(el("span", null, fmtDate(d.created_at)));
+  const by = profileName(d.created_by); if (by) meta.appendChild(el("span", null, "Anotó " + by));
+  li.appendChild(meta);
+  if (d.note) li.appendChild(el("div", "meta", d.note));
+
+  const confs = d.confirmations || [];
+  const mine = me && confs.some((c) => c.user_id === me.id);
+  const tools = el("div", "tools");
+  const names = confs.map((c) => profileName(c.user_id)).filter(Boolean);
+  tools.appendChild(el("span", "meta", names.length ? "Lo vieron: " + names.join(", ") : "Nadie lo confirmó todavía"));
+  const cb = el("button", "small" + (mine ? " on" : ""), mine ? "Quitar mi confirmación" : "Confirmar (lo vi)"); cb.type = "button";
+  cb.addEventListener("click", () => toggleConfirm(d.id, mine, cb));
+  tools.appendChild(cb);
+  if (me && d.created_by === me.id) {
+    const del = el("button", "small", armed === d.id ? "¿Seguro? Tocá de nuevo" : "Borrar"); del.type = "button";
+    del.addEventListener("click", () => {
+      if (armed !== d.id) {
+        armed = d.id; del.textContent = "¿Seguro? Tocá de nuevo";
+        clearTimeout(armTimer); armTimer = setTimeout(() => { armed = null; del.textContent = "Borrar"; }, 4000); return;
+      }
+      armed = null; clearTimeout(armTimer); removeDuel(d.id);
+    });
+    tools.appendChild(del);
+  }
+  li.appendChild(tools);
+  return li;
+}
+
+function renderHistory() {
+  const box = $("#h-list"); box.textContent = "";
+  if (!duels.length) { box.appendChild(emptyMsg("Sin duelos todavía", "Usá \"Nuevo duelo\" para anotar el primero.")); return; }
+  const ul = el("ul", "log"); duels.slice(0, 80).forEach((d) => ul.appendChild(duelItem(d))); box.appendChild(ul);
+  if (duels.length > 80) box.appendChild(el("p", "note", "Se muestran los últimos 80 de " + duels.length + " duelos."));
+}
+
+let profileOptionsSig = "";
+function renderProfile(st) {
+  const sel = $("#profileSel");
+  const list = Array.from(st.people.values()).sort((a, b) => a.name.localeCompare(b.name));
+  if (me && !st.people.has("u:" + me.id)) list.unshift({ ident: "u:" + me.id, name: (profileName(me.id) || "Yo") });
+  const sig = list.map((p) => p.ident + p.name).join("|");
+  if (sig !== profileOptionsSig) {
+    profileOptionsSig = sig; sel.textContent = "";
+    list.forEach((p) => { const o = el("option", null, p.name); o.value = p.ident; sel.appendChild(o); });
+  }
+  if (!profileIdent || !list.some((p) => p.ident === profileIdent)) profileIdent = me ? "u:" + me.id : (list[0] && list[0].ident);
+  sel.value = profileIdent || "";
+
+  const head = $("#p-head"), tiles = $("#p-tiles"), dbox = $("#p-decks"), rbox = $("#p-recent");
+  head.textContent = ""; tiles.textContent = ""; dbox.textContent = ""; rbox.textContent = "";
+  const p = st.people.get(profileIdent);
+  const prof = profileIdent && profileIdent.indexOf("u:") === 0 ? profiles.find((x) => x.id === profileIdent.slice(2)) : null;
+  const row = el("div", "userbox");
+  const img = el("img", "avatar big"); img.alt = "";
+  if (prof && safeImg(prof.avatar_url)) { img.src = safeImg(prof.avatar_url); row.appendChild(img); }
+  row.appendChild(el("span", "uname", (prof && prof.name) || (p && p.name) || ""));
+  head.appendChild(row);
+  if (!p) { rbox.appendChild(el("p", "note", "Este jugador todavía no tiene duelos.")); dbox.appendChild(el("p", "note", "Sin mazos todavía.")); return; }
+
+  const t = el("div", "tiles");
+  [[p.n, "Duelos"], [p.w, "Victorias"], [p.l, "Derrotas"], [pct(p.w, p.n) + "%", "% victorias"]].forEach((x) => {
+    const tile = el("div", "tile"); tile.appendChild(el("b", null, String(x[0]))); tile.appendChild(el("span", null, x[1])); t.appendChild(tile);
+  });
+  tiles.appendChild(t);
+
+  const ds = Array.from(p.decks.values()).sort((a, b) => (b.n - a.n) || (pct(b.w, b.n) - pct(a.w, a.n)));
+  if (!ds.length) dbox.appendChild(el("p", "note", "No anotó mazos todavía."));
+  else dbox.appendChild(table(["Mazo", "Usos", "G", "% G"], ds.slice(0, 10).map((d) => { const tr = el("tr"); tr.appendChild(cell(d.name, "name")); tr.appendChild(cell(d.n)); tr.appendChild(cell(d.w)); tr.appendChild(cell(pct(d.w, d.n) + "%")); return tr; })));
+
+  const mine = duels.filter((d) => (d.duel_players || []).some((x) => (x.user_id ? "u:" + x.user_id : "n:" + key(x.player_name)) === profileIdent)).slice(0, 10);
+  const ul = el("ul", "log"); mine.forEach((d) => ul.appendChild(duelItem(d))); rbox.appendChild(ul);
+}
+
+function renderDecks(st) {
+  const box = $("#d-list"); box.textContent = "";
+  const vt = voteTotals();
+  const all = Array.from(st.decks.entries()).sort((a, b) => (b[1].n - a[1].n));
+  if (!all.length) { box.appendChild(emptyMsg("Todavía no hay mazos", "Anotá el mazo de cada jugador al guardar un duelo.")); return; }
+  const rows = all.map((entry) => {
+    const k = entry[0], d = entry[1], v = vt.get(k) || { up: 0, down: 0, mine: 0 };
+    const tr = el("tr");
+    tr.appendChild(cell(d.name, "name")); tr.appendChild(cell(d.n)); tr.appendChild(cell(pct(d.w, d.n) + "%"));
+    const td = el("td");
+    const up = el("button", "small" + (v.mine === 1 ? " on" : ""), "Me gusta " + v.up); up.type = "button";
+    const dn = el("button", "small" + (v.mine === -1 ? " on" : ""), "No me gusta " + v.down); dn.type = "button";
+    up.addEventListener("click", () => vote(k, d.name, 1, v.mine));
+    dn.addEventListener("click", () => vote(k, d.name, -1, v.mine));
+    td.appendChild(up); td.appendChild(document.createTextNode(" ")); td.appendChild(dn); tr.appendChild(td);
+    return tr;
+  });
+  box.appendChild(table(["Mazo", "Usos", "% G", "Tu voto"], rows));
+}
+
+function updateLists(st) {
+  const names = new Map(); profiles.forEach((p) => names.set(key(p.name), p.name));
+  st.people.forEach((p) => names.set(key(p.name), p.name));
+  const fill = (id, items) => { const dl = $(id); dl.textContent = ""; items.forEach((v) => { const o = el("option"); o.value = v; dl.appendChild(o); }); };
+  fill("#playersList", Array.from(names.values()).sort());
+  fill("#decksList", Array.from(st.decks.values()).map((d) => d.name).sort());
+  fill("#formatsList", Array.from(st.formats.values()).map((f) => f.name).sort());
+}
+
+function renderAll() {
+  const st = compute();
+  renderGeneral(st); renderHistory(); renderProfile(st); renderDecks(st); updateLists(st);
+  if (me && !prefilled && !$("#a1").value) {
+    const n = profileName(me.id); if (n) { $("#a1").value = n; prefilled = true; syncLabels(); }
+  }
+}
+
+/* ---------- datos ---------- */
+async function load() {
+  if (!sb || !session) return;
+  const res = await Promise.all([
+    sb.from("profiles").select("*"),
+    sb.from("duels").select("*, duel_players(*), confirmations(user_id)").order("created_at", { ascending: false }).limit(500),
+    sb.from("deck_votes").select("*")
+  ]);
+  const err = res[0].error || res[1].error || res[2].error;
+  if (err) { banner("No se pudieron leer los datos: " + err.message + ". Revisá que corriste el archivo setup.sql."); return; }
+  banner("");
+  profiles = res[0].data || []; duels = res[1].data || []; votes = res[2].data || [];
+  renderAll();
+}
+
+async function toggleConfirm(duelId, mine, btn) {
+  btn.disabled = true;
+  const r = mine
+    ? await sb.from("confirmations").delete().eq("duel_id", duelId).eq("user_id", me.id)
+    : await sb.from("confirmations").insert({ duel_id: duelId, user_id: me.id });
+  if (r.error) banner("No se pudo guardar tu confirmación: " + r.error.message);
+  await load();
+}
+async function vote(deckKey, deckName, value, current) {
+  const r = current === value
+    ? await sb.from("deck_votes").delete().eq("deck_key", deckKey).eq("user_id", me.id)
+    : await sb.from("deck_votes").upsert({ deck_key: deckKey, deck_name: deckName, user_id: me.id, value: value }, { onConflict: "deck_key,user_id" });
+  if (r.error) banner("No se pudo guardar tu voto: " + r.error.message);
+  await load();
+}
+async function removeDuel(id) {
+  const r = await sb.from("duels").delete().eq("id", id);
+  if (r.error) banner("No se pudo borrar: " + r.error.message);
+  await load();
+}
+
+/* ---------- formulario ---------- */
+function isTag() { return $("#kind").value === "tag"; }
+function syncLabels() {
+  const tag = isTag();
+  $("#a2box").hidden = !tag; $("#b2box").hidden = !tag;
+  const side = (a, b) => { const x = clean($(a).value) || "?"; const y = tag ? clean($(b).value) : ""; return y ? x + " y " + y : x; };
+  $("#wat").textContent = "Gana " + side("#a1", "#a2");
+  $("#wbt").textContent = "Gana " + side("#b1", "#b2");
+}
+["#kind", "#a1", "#a2", "#b1", "#b2"].forEach((s) => { $(s).addEventListener("input", syncLabels); });
+
+function resolveUser(name) {
+  const k = key(name); const p = profiles.find((x) => key(x.name) === k); return p ? p.id : null;
+}
+function sendDiscord(text) {
+  if (!DISCORD_WEBHOOK) return;
+  fetch(DISCORD_WEBHOOK, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: text }) }).catch(() => {});
+}
+
+$("#duelForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (!sb || !me) { setStatus("Tenés que entrar con Discord primero.", "err"); return; }
+  const tag = isTag();
+  const slots = [["a", "#a1", "#a1d"], ["b", "#b1", "#b1d"]];
+  if (tag) { slots.splice(1, 0, ["a", "#a2", "#a2d"]); slots.push(["b", "#b2", "#b2d"]); }
+  const rows = []; const seen = new Set();
+  for (const s of slots) {
+    const name = clean($(s[1]).value);
+    if (!name) { setStatus("Completá el nombre de todos los jugadores.", "err"); return; }
+    const uid = resolveUser(name);
+    const ident = uid ? "u:" + uid : "n:" + key(name);
+    if (seen.has(ident)) { setStatus("Un mismo jugador no puede estar dos veces en el duelo.", "err"); return; }
+    seen.add(ident);
+    rows.push({ side: s[0], player_name: name, user_id: uid, deck: clean($(s[2]).value) });
+  }
+  const w = document.querySelector("input[name=winner]:checked");
+  if (!w) { setStatus("Elegí quién ganó o marcá empate.", "err"); return; }
+  const btn = $("#save"); btn.disabled = true; setStatus("Guardando…", "");
+  const ins = await sb.from("duels").insert({
+    kind: tag ? "tag" : "1v1", format: clean($("#format").value), platform: $("#platform").value,
+    note: clean($("#note").value), winner: w.value
+  }).select("id").single();
+  if (ins.error) { setStatus("No se pudo guardar: " + ins.error.message, "err"); btn.disabled = false; return; }
+  const pl = await sb.from("duel_players").insert(rows.map((r) => Object.assign({ duel_id: ins.data.id }, r)));
+  if (pl.error) {
+    await sb.from("duels").delete().eq("id", ins.data.id);
+    setStatus("No se pudo guardar los jugadores: " + pl.error.message, "err"); btn.disabled = false; return;
+  }
+  const A = rows.filter((r) => r.side === "a").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
+  const B = rows.filter((r) => r.side === "b").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
+  const fmt = clean($("#format").value);
+  const winTxt = w.value === "draw" ? "Empate" : "Ganó " + rows.filter((r) => r.side === w.value).map((r) => r.player_name).join(" + ");
+  sendDiscord("**Duelo" + (tag ? " Tag" : "") + (fmt ? " (" + fmt + ")" : "") + "**: " + A + " vs " + B + "\n" + winTxt + "\nConfirmá que lo viste: " + pageUrl());
+  w.checked = false; $("#note").value = "";
+  setStatus("Duelo guardado. Los demás ya pueden confirmarlo.", "ok");
+  btn.disabled = false;
+  await load();
+});
+
+/* ---------- navegación y sesión ---------- */
+function show(v) {
+  view = v;
+  document.querySelectorAll(".view").forEach((s) => { s.hidden = s.id !== "view-" + v; });
+  document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.view === v ? "page" : "false"));
+}
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+$("#profileSel").addEventListener("change", (e) => { profileIdent = e.target.value; renderAll(); });
+
+function applySession(s) {
+  session = s; me = s ? s.user : null;
+  $("#login").hidden = !!s; $("#app").hidden = !s; $("#userbox").hidden = !s;
+  if (s) { show(view); load().then(showMyHeader); } else { profiles = []; duels = []; votes = []; prefilled = false; }
+}
+function showMyHeader() {
+  if (!me) return;
+  const p = profiles.find((x) => x.id === me.id);
+  $("#myName").textContent = p ? p.name : (me.user_metadata && (me.user_metadata.full_name || me.user_metadata.name)) || "";
+  const img = $("#myAvatar"), url = safeImg(p && p.avatar_url);
+  if (url) { img.src = url; img.hidden = false; } else { img.hidden = true; }
+}
+
+$("#loginBtn").addEventListener("click", () => {
+  sb.auth.signInWithOAuth({ provider: "discord", options: { redirectTo: pageUrl() } });
+});
+$("#logout").addEventListener("click", async () => { await sb.auth.signOut(); });
+
+if (!configured) {
+  $("#login").hidden = true;
+  banner("Falta configurar Supabase. Abrí index.html y pegá la URL y la clave arriba del todo (paso 5 de la guía).");
+} else {
+  sb.auth.onAuthStateChange((evt, s) => {
+    if (evt === "TOKEN_REFRESHED") { session = s; return; }
+    applySession(s);
+  });
+  sb.auth.getSession().then((r) => { if (!r.data.session) applySession(null); });
+  setInterval(() => { if (session && !document.hidden) load(); }, 30000);
+  syncLabels();
+}
+</script>
+</body>
+</html>
