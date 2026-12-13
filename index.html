@@ -21,6 +21,7 @@
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.45; }
 .wrap { max-width: 1000px; margin: 0 auto; padding: 18px 16px 48px; }
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
@@ -56,7 +57,7 @@ tr.first .pos, tr.first td.name { color: var(--accent); }
 form { display: grid; gap: 14px; }
 .row2 { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 520px) { .row2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-label.f { display: grid; gap: 4px; font-size: .82rem; color: var(--muted); font-weight: 500; min-width: 0; }
+.f { display: grid; align-content: start; gap: 4px; font-size: .82rem; color: var(--muted); font-weight: 500; min-width: 0; }
 input[type=text], select, textarea { width: 100%; min-width: 0; font: inherit; color: var(--fg); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 textarea { resize: vertical; min-height: 44px; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -90,6 +91,14 @@ ul.log li:last-child { border-bottom: 0; }
 .discord { background: #5865f2; border-color: #5865f2; color: #fff; padding: 12px 18px; }
 select#profileSel { max-width: 320px; margin-bottom: 14px; }
 .banner { background: var(--surface-2); border: 1px solid var(--loss); color: var(--loss); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+.combo { position: relative; min-width: 0; color: var(--fg); }
+.combo-list { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; max-height: 260px; overflow-y: auto; background: var(--surface); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 10px 28px rgba(0,0,0,.35); padding: 4px; }
+.combo-opt { display: flex; align-items: center; gap: 8px; padding: 9px 8px; border-radius: 6px; cursor: pointer; font-size: .92rem; font-weight: 500; }
+.combo-opt.active, .combo-opt:hover { background: var(--surface-2); }
+.combo-opt .txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.combo-opt .hint { color: var(--muted); font-size: .75rem; white-space: nowrap; }
+.combo-opt .avatar { width: 24px; height: 24px; }
+.combo-msg { color: var(--muted); font-size: .8rem; padding: 8px; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 </style>
 </head>
@@ -136,30 +145,38 @@ select#profileSel { max-width: 320px; margin-bottom: 14px; }
         <form id="duelForm" autocomplete="off">
           <div class="row2">
             <label class="f" for="kind">Tipo
-              <select id="kind"><option value="1v1">1 contra 1</option><option value="tag">Tag (2 contra 2)</option></select>
+              <select id="kind"><option value="1v1">1 contra 1</option><option value="2v1">2 contra 1</option><option value="tag">Tag (2 contra 2)</option><option value="3v3">3 contra 3</option></select>
             </label>
             <label class="f" for="format">Formato<input type="text" id="format" list="formatsList" maxlength="40" placeholder="Ej: Genesis, Genesis Nawel, Sun"></label>
           </div>
           <fieldset>
             <legend>Lado A</legend>
-            <div class="slot">
-              <label class="f" for="a1">Jugador<input type="text" id="a1" list="playersList" maxlength="30"></label>
-              <label class="f" for="a1d">Mazo<input type="text" id="a1d" list="decksList" maxlength="40"></label>
+            <div class="slot" id="a1box">
+              <div class="f"><label for="a1" id="a1l">Jugador</label><div class="combo"><input type="text" id="a1" maxlength="30" placeholder="Buscá o escribí un nombre"></div></div>
+              <div class="f"><label for="a1d">Mazo</label><div class="combo"><input type="text" id="a1d" maxlength="40" placeholder="Buscá o escribí un mazo"></div></div>
             </div>
             <div class="slot" id="a2box" hidden>
-              <label class="f" for="a2">Compañero<input type="text" id="a2" list="playersList" maxlength="30"></label>
-              <label class="f" for="a2d">Mazo<input type="text" id="a2d" list="decksList" maxlength="40"></label>
+              <div class="f"><label for="a2" id="a2l">Jugador</label><div class="combo"><input type="text" id="a2" maxlength="30" placeholder="Buscá o escribí un nombre"></div></div>
+              <div class="f"><label for="a2d">Mazo</label><div class="combo"><input type="text" id="a2d" maxlength="40" placeholder="Buscá o escribí un mazo"></div></div>
+            </div>
+            <div class="slot" id="a3box" hidden>
+              <div class="f"><label for="a3" id="a3l">Jugador</label><div class="combo"><input type="text" id="a3" maxlength="30" placeholder="Buscá o escribí un nombre"></div></div>
+              <div class="f"><label for="a3d">Mazo</label><div class="combo"><input type="text" id="a3d" maxlength="40" placeholder="Buscá o escribí un mazo"></div></div>
             </div>
           </fieldset>
           <fieldset>
             <legend>Lado B</legend>
-            <div class="slot">
-              <label class="f" for="b1">Jugador<input type="text" id="b1" list="playersList" maxlength="30"></label>
-              <label class="f" for="b1d">Mazo<input type="text" id="b1d" list="decksList" maxlength="40"></label>
+            <div class="slot" id="b1box">
+              <div class="f"><label for="b1" id="b1l">Jugador</label><div class="combo"><input type="text" id="b1" maxlength="30" placeholder="Buscá o escribí un nombre"></div></div>
+              <div class="f"><label for="b1d">Mazo</label><div class="combo"><input type="text" id="b1d" maxlength="40" placeholder="Buscá o escribí un mazo"></div></div>
             </div>
             <div class="slot" id="b2box" hidden>
-              <label class="f" for="b2">Compañero<input type="text" id="b2" list="playersList" maxlength="30"></label>
-              <label class="f" for="b2d">Mazo<input type="text" id="b2d" list="decksList" maxlength="40"></label>
+              <div class="f"><label for="b2" id="b2l">Jugador</label><div class="combo"><input type="text" id="b2" maxlength="30" placeholder="Buscá o escribí un nombre"></div></div>
+              <div class="f"><label for="b2d">Mazo</label><div class="combo"><input type="text" id="b2d" maxlength="40" placeholder="Buscá o escribí un mazo"></div></div>
+            </div>
+            <div class="slot" id="b3box" hidden>
+              <div class="f"><label for="b3" id="b3l">Jugador</label><div class="combo"><input type="text" id="b3" maxlength="30" placeholder="Buscá o escribí un nombre"></div></div>
+              <div class="f"><label for="b3d">Mazo</label><div class="combo"><input type="text" id="b3d" maxlength="40" placeholder="Buscá o escribí un mazo"></div></div>
             </div>
           </fieldset>
           <fieldset>
@@ -180,7 +197,7 @@ select#profileSel { max-width: 320px; margin-bottom: 14px; }
           <p class="note">Los demás pueden confirmar que lo vieron, pero no hace falta para que quede guardado.</p>
           <p class="status" id="status" role="status"></p>
         </form>
-        <datalist id="playersList"></datalist><datalist id="decksList"></datalist><datalist id="formatsList"></datalist>
+        <datalist id="formatsList"></datalist>
       </div>
     </section>
 
@@ -316,7 +333,7 @@ function renderGeneral(st) {
   }
   const t = el("div", "tiles");
   [[duels.length, "Duelos"], [st.people.size, "Jugadores"], [st.decks.size, "Mazos distintos"],
-   [duels.filter((d) => d.kind === "tag").length, "Duelos Tag"]].forEach((x) => {
+   [duels.filter((d) => d.kind !== "1v1").length, "En equipo"]].forEach((x) => {
     const tile = el("div", "tile"); tile.appendChild(el("b", null, String(x[0]))); tile.appendChild(el("span", null, x[1])); t.appendChild(tile);
   });
   tiles.appendChild(t);
@@ -367,7 +384,7 @@ function duelItem(d) {
   li.appendChild(vs);
   const meta = el("div", "meta");
   if (d.winner === "draw") meta.appendChild(el("span", "tag", "Empate")); else meta.appendChild(el("span", null, "Ganó " + sideNames(d, d.winner)));
-  if (d.kind === "tag") meta.appendChild(el("span", "tag", "Tag"));
+  if (KINDS[d.kind] && d.kind !== "1v1") meta.appendChild(el("span", "tag", KINDS[d.kind].tag));
   if (d.format) meta.appendChild(el("span", null, d.format));
   if (d.platform) meta.appendChild(el("span", null, d.platform));
   meta.appendChild(el("span", null, fmtDate(d.created_at)));
@@ -464,19 +481,15 @@ function renderDecks(st) {
 }
 
 function updateLists(st) {
-  const names = new Map(); profiles.forEach((p) => names.set(key(p.name), p.name));
-  st.people.forEach((p) => names.set(key(p.name), p.name));
-  const fill = (id, items) => { const dl = $(id); dl.textContent = ""; items.forEach((v) => { const o = el("option"); o.value = v; dl.appendChild(o); }); };
-  fill("#playersList", Array.from(names.values()).sort());
-  fill("#decksList", Array.from(st.decks.values()).map((d) => d.name).sort());
-  fill("#formatsList", Array.from(st.formats.values()).map((f) => f.name).sort());
+  const dl = $("#formatsList"); dl.textContent = "";
+  Array.from(st.formats.values()).map((f) => f.name).sort().forEach((v) => { const o = el("option"); o.value = v; dl.appendChild(o); });
 }
 
 function renderAll() {
   const st = compute();
   renderGeneral(st); renderHistory(); renderProfile(st); renderDecks(st); updateLists(st);
   if (me && !prefilled && !$("#a1").value) {
-    const n = profileName(me.id); if (n) { $("#a1").value = n; prefilled = true; syncLabels(); }
+    const n = profileName(me.id); if (n) { $("#a1").value = n; $("#a1").dataset.uid = me.id; prefilled = true; syncLabels(); }
   }
 }
 
@@ -517,15 +530,144 @@ async function removeDuel(id) {
 }
 
 /* ---------- formulario ---------- */
-function isTag() { return $("#kind").value === "tag"; }
-function syncLabels() {
-  const tag = isTag();
-  $("#a2box").hidden = !tag; $("#b2box").hidden = !tag;
-  const side = (a, b) => { const x = clean($(a).value) || "?"; const y = tag ? clean($(b).value) : ""; return y ? x + " y " + y : x; };
-  $("#wat").textContent = "Gana " + side("#a1", "#a2");
-  $("#wbt").textContent = "Gana " + side("#b1", "#b2");
+/* Cuantos jugadores tiene cada lado. "tag" es el 2 contra 2 (se mantiene el nombre por los duelos ya guardados). */
+const KINDS = {
+  "1v1": { a: 1, b: 1, tag: "1 vs 1" },
+  "2v1": { a: 2, b: 1, tag: "2 vs 1" },
+  "tag": { a: 2, b: 2, tag: "Tag" },
+  "3v3": { a: 3, b: 3, tag: "3 vs 3" }
+};
+function activeSlots() {
+  const k = KINDS[$("#kind").value], out = [];
+  ["a", "b"].forEach((side) => { for (let i = 1; i <= k[side]; i++) out.push({ side: side, id: side + i }); });
+  return out;
 }
-["#kind", "#a1", "#a2", "#b1", "#b2"].forEach((s) => { $(s).addEventListener("input", syncLabels); });
+function syncLabels() {
+  const k = KINDS[$("#kind").value];
+  ["a", "b"].forEach((side) => {
+    for (let i = 1; i <= 3; i++) {
+      $("#" + side + i + "box").hidden = i > k[side];
+      $("#" + side + i + "l").textContent = k[side] > 1 ? "Jugador " + i : "Jugador";
+    }
+  });
+  const names = (side) => activeSlots().filter((x) => x.side === side).map((x) => clean($("#" + x.id).value) || "?").join(" y ");
+  $("#wat").textContent = "Gana " + names("a");
+  $("#wbt").textContent = "Gana " + names("b");
+}
+$("#kind").addEventListener("input", syncLabels);
+
+/* ---------- buscadores ---------- */
+const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/* Lista de arquetipos de Yu-Gi-Oh! (YGOPRODeck, gratis y sin clave). Se guarda 7 días en el navegador. */
+const ARCH_URL = "https://db.ygoprodeck.com/api/v7/archetypes.php";
+const ARCH_STORE = "gc-arquetipos";
+let archetypes = [], archState = "idle";
+async function loadArchetypes() {
+  if (archState === "loading" || archState === "ok") return;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(ARCH_STORE)); } catch (e) {}
+  if (saved && saved.list && saved.list.length) {
+    archetypes = saved.list;
+    if (Date.now() - saved.t < 7 * 864e5) { archState = "ok"; return; }
+  }
+  archState = "loading";
+  try {
+    const r = await fetch(ARCH_URL);
+    if (!r.ok) throw new Error(r.status);
+    archetypes = (await r.json()).map((x) => x.archetype_name).filter(Boolean);
+    archState = "ok";
+    try { localStorage.setItem(ARCH_STORE, JSON.stringify({ t: Date.now(), list: archetypes })); } catch (e) {}
+  } catch (e) { archState = "error"; }
+  document.dispatchEvent(new Event("arquetipos"));
+}
+
+/* Filtra por lo escrito; primero los que empiezan así. */
+function search(items, q) {
+  const n = norm(q);
+  if (!n) return items;
+  const starts = [], has = [];
+  items.forEach((it) => { const i = norm(it.name).indexOf(n); if (i === 0) starts.push(it); else if (i > 0) has.push(it); });
+  return starts.concat(has);
+}
+
+function playerItems(input) {
+  const taken = new Set();
+  activeSlots().forEach((x) => { const o = $("#" + x.id); if (o !== input && clean(o.value)) taken.add(o.dataset.uid || "n:" + key(o.value)); });
+  const items = profiles.map((p) => ({ name: p.name, uid: p.id, avatar: safeImg(p.avatar_url), hint: "registrado" }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const known = new Set(profiles.map((p) => key(p.name)));
+  Array.from(compute().people.values())
+    .filter((p) => !p.userId && !known.has(key(p.name)))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .forEach((p) => items.push({ name: p.name, uid: "", hint: "invitado" }));
+  return items.filter((it) => !taken.has(it.uid || "n:" + key(it.name)));
+}
+
+function deckItems() {
+  const used = Array.from(compute().decks.values()).sort((a, b) => b.n - a.n).map((d) => ({ name: d.name, hint: "ya usado" }));
+  const seen = new Set(used.map((d) => norm(d.name)));
+  return used.concat(archetypes.filter((n) => !seen.has(norm(n))).map((n) => ({ name: n, hint: "" })));
+}
+
+function combo(input, isDeck) {
+  const list = el("div", "combo-list"); list.id = input.id + "-list"; list.hidden = true; list.setAttribute("role", "listbox");
+  input.parentNode.appendChild(list);
+  input.setAttribute("role", "combobox"); input.setAttribute("aria-controls", list.id); input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false"); input.autocomplete = "off";
+  let shown = [], active = -1, query = "";
+
+  function close() { list.hidden = true; active = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
+  function mark(i) {
+    active = i;
+    list.querySelectorAll(".combo-opt").forEach((o, n) => { o.classList.toggle("active", n === i); o.setAttribute("aria-selected", n === i ? "true" : "false"); });
+    const o = list.querySelectorAll(".combo-opt")[i];
+    if (o) { input.setAttribute("aria-activedescendant", o.id); o.scrollIntoView({ block: "nearest" }); }
+  }
+  function pick(it) {
+    input.value = it.name;
+    if (!isDeck) input.dataset.uid = it.uid || "";
+    close(); syncLabels();
+  }
+  function open() {
+    const all = isDeck ? deckItems() : playerItems(input);
+    shown = search(all, query).slice(0, 40);
+    const typed = clean(query);
+    if (typed && !all.some((it) => norm(it.name) === norm(typed))) {
+      shown.push({ name: typed, uid: "", label: "Usar «" + typed + "»", hint: isDeck ? "mazo manual" : "invitado" });
+    }
+    list.textContent = ""; active = -1;
+    shown.forEach((it, i) => {
+      const o = el("div", "combo-opt"); o.id = list.id + "-" + i; o.setAttribute("role", "option");
+      if (it.avatar) { const img = el("img", "avatar"); img.src = it.avatar; img.alt = ""; o.appendChild(img); }
+      o.appendChild(el("span", "txt", it.label || it.name));
+      if (it.hint) o.appendChild(el("span", "hint", it.hint));
+      o.addEventListener("mousedown", (e) => e.preventDefault());
+      o.addEventListener("click", () => pick(it));
+      list.appendChild(o);
+    });
+    if (isDeck && archState === "loading") list.appendChild(el("div", "combo-msg", "Cargando la lista de mazos…"));
+    if (isDeck && archState === "error" && !archetypes.length) list.appendChild(el("div", "combo-msg", "No se pudo cargar la lista. Podés escribir el mazo igual."));
+    list.hidden = !list.childNodes.length;
+    input.setAttribute("aria-expanded", list.hidden ? "false" : "true");
+    if (typed && shown.length) mark(0);
+  }
+
+  input.addEventListener("focus", () => { if (isDeck) loadArchetypes(); query = ""; input.select(); open(); });
+  input.addEventListener("click", () => { if (list.hidden) { query = ""; open(); } });
+  input.addEventListener("input", () => { delete input.dataset.uid; query = input.value; open(); syncLabels(); });
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (list.hidden) { open(); return; }
+      if (shown.length) mark((active + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
+    } else if (e.key === "Enter" && !list.hidden && active >= 0) { e.preventDefault(); pick(shown[active]); }
+    else if (e.key === "Escape") close();
+  });
+  if (isDeck) document.addEventListener("arquetipos", () => { if (document.activeElement === input) open(); });
+}
+["a1", "a2", "a3", "b1", "b2", "b3"].forEach((id) => { combo($("#" + id), false); combo($("#" + id + "d"), true); });
 
 function resolveUser(name) {
   const k = key(name); const p = profiles.find((x) => key(x.name) === k); return p ? p.id : null;
@@ -538,27 +680,26 @@ function sendDiscord(text) {
 $("#duelForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!sb || !me) { setStatus("Tenés que entrar con Discord primero.", "err"); return; }
-  const tag = isTag();
-  const slots = [["a", "#a1", "#a1d"], ["b", "#b1", "#b1d"]];
-  if (tag) { slots.splice(1, 0, ["a", "#a2", "#a2d"]); slots.push(["b", "#b2", "#b2d"]); }
+  const kind = $("#kind").value;
   const rows = []; const seen = new Set();
-  for (const s of slots) {
-    const name = clean($(s[1]).value);
+  for (const s of activeSlots()) {
+    const input = $("#" + s.id);
+    const name = clean(input.value);
     if (!name) { setStatus("Completá el nombre de todos los jugadores.", "err"); return; }
-    const uid = resolveUser(name);
+    const uid = input.dataset.uid || resolveUser(name);
     const ident = uid ? "u:" + uid : "n:" + key(name);
     if (seen.has(ident)) { setStatus("Un mismo jugador no puede estar dos veces en el duelo.", "err"); return; }
     seen.add(ident);
-    rows.push({ side: s[0], player_name: name, user_id: uid, deck: clean($(s[2]).value) });
+    rows.push({ side: s.side, player_name: name, user_id: uid, deck: clean($("#" + s.id + "d").value) });
   }
   const w = document.querySelector("input[name=winner]:checked");
   if (!w) { setStatus("Elegí quién ganó o marcá empate.", "err"); return; }
   const btn = $("#save"); btn.disabled = true; setStatus("Guardando…", "");
   const ins = await sb.from("duels").insert({
-    kind: tag ? "tag" : "1v1", format: clean($("#format").value), platform: $("#platform").value,
+    kind: kind, format: clean($("#format").value), platform: $("#platform").value,
     note: clean($("#note").value), winner: w.value
   }).select("id").single();
-  if (ins.error) { setStatus("No se pudo guardar: " + ins.error.message, "err"); btn.disabled = false; return; }
+  if (ins.error) { setStatus(/duels_kind_check/.test(ins.error.message) ? "Falta actualizar la base: corré actualizar.sql en Supabase para usar 2 contra 1 y 3 contra 3." : "No se pudo guardar: " + ins.error.message, "err"); btn.disabled = false; return; }
   const pl = await sb.from("duel_players").insert(rows.map((r) => Object.assign({ duel_id: ins.data.id }, r)));
   if (pl.error) {
     await sb.from("duels").delete().eq("id", ins.data.id);
@@ -568,7 +709,7 @@ $("#duelForm").addEventListener("submit", async (ev) => {
   const B = rows.filter((r) => r.side === "b").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
   const fmt = clean($("#format").value);
   const winTxt = w.value === "draw" ? "Empate" : "Ganó " + rows.filter((r) => r.side === w.value).map((r) => r.player_name).join(" + ");
-  sendDiscord("**Duelo" + (tag ? " Tag" : "") + (fmt ? " (" + fmt + ")" : "") + "**: " + A + " vs " + B + "\n" + winTxt + "\nConfirmá que lo viste: " + pageUrl());
+  sendDiscord("**Duelo" + (kind === "1v1" ? "" : " " + KINDS[kind].tag) + (fmt ? " (" + fmt + ")" : "") + "**: " + A + " vs " + B + "\n" + winTxt + "\nConfirmá que lo viste: " + pageUrl());
   w.checked = false; $("#note").value = "";
   setStatus("Duelo guardado. Los demás ya pueden confirmarlo.", "ok");
   btn.disabled = false;
