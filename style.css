@@ -245,13 +245,19 @@ ul.log li { gap: 8px; padding: 16px 0; }
 .pwho span { color: var(--muted); }
 .fav { margin: 0; width: 110px; text-align: center; font-size: .8rem; line-height: 1.2; }
 .fav img { display: block; width: 100%; aspect-ratio: 59 / 86; margin-bottom: 4px; }
-#pfPreview { width: 100%; aspect-ratio: 3 / 1; object-fit: cover; border-radius: 6px; }
+#pfFrame { width: 100%; aspect-ratio: 5 / 1; min-height: 110px; overflow: hidden; border-radius: 6px; cursor: grab; touch-action: none; }
+#pfFrame:active { cursor: grabbing; }
+#pfPreview { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; user-select: none; }
+#pfAdjust { display: grid; gap: 8px; }
+input[type=range] { width: 100%; }
 #pfCard { flex: 1; min-width: 160px; width: auto; }
 input[type=color] { width: 70px; height: 36px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; }
 
 /* mazos subidos */
 .mydecks { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .mydeck { display: flex; gap: 12px; padding: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
-button.cover { flex: none; width: 74px; aspect-ratio: 59 / 86; padding: 0; overflow: hidden; background: var(--bg); }
-.cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+button.cover { flex: none; align-self: flex-start; width: 86px; aspect-ratio: 59 / 86; padding: 0; overflow: hidden; background: var(--bg); }
+.cover img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .mdinfo { min-width: 0; display: grid; gap: 4px; align-content: start; overflow-wrap: anywhere; }
+.dk-card.pick { cursor: pointer; }
+.dk-card.pick:hover, .dk-card.pick:focus-visible { outline: 3px solid var(--accent-text); }

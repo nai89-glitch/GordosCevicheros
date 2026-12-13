@@ -265,7 +265,7 @@ async function show() {
 /* ---------- guardar, importar y exportar ---------- */
 async function save() {
   const name = H.clean($("#bName").value) || "Mazo nuevo", own = deck.id && deck.owner === H.me().id;
-  const row = { name: name, format: deck.format, cards: { main: deck.main, extra: deck.extra, side: deck.side } };
+  const row = { name: name, format: deck.format, cards: { main: deck.main, extra: deck.extra, side: deck.side, cover: deck.cover } };
   const q = own ? sb.from("saved_decks").update(row).eq("id", deck.id) : sb.from("saved_decks").insert(row);
   const r = await q.select("*").single();
   if (r.error) return say("No se pudo guardar: " + r.error.message, "err");
@@ -419,6 +419,12 @@ export function initBuilder(helpers) {
       await refresh();
       await show();
       if (!started) { started = true; search(); }
+    },
+    async edit(d) {
+      started = true;
+      await refresh();
+      await load(d);
+      say(d.owner === H.me().id ? "Editando tu mazo." : "Es una copia: al guardar queda como tuyo.", "ok");
     },
     saved: () => sb.from("saved_decks").select("*").order("name", { ascending: true }).limit(300)
   };

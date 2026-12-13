@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 <div class="topbar">
@@ -264,7 +264,13 @@
       <div class="dk-cards" id="pfFound"></div>
     </fieldset>
     <fieldset><legend>Fondo</legend>
-      <img id="pfPreview" alt="Vista del fondo" hidden>
+      <div id="pfAdjust" hidden>
+        <div id="pfFrame"><img id="pfPreview" alt="Vista del fondo" draggable="false"></div>
+        <p class="note">Arrastrá la imagen para elegir qué parte se ve.</p>
+        <label class="f" for="pfZ">Zoom<input type="range" id="pfZ" min="100" max="300"></label>
+        <label class="f" for="pfX">Izquierda / derecha<input type="range" id="pfX" min="0" max="100"></label>
+        <label class="f" for="pfY">Arriba / abajo<input type="range" id="pfY" min="0" max="100"></label>
+      </div>
       <label class="f" for="pfFile">Subir una imagen<input type="file" id="pfFile" accept="image/*"></label>
       <div class="actions"><button type="button" id="pfCardArt">Usar el arte de mi carta favorita</button><button type="button" id="pfNoBg">Quitar fondo</button></div>
     </fieldset>
@@ -273,6 +279,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=13"></script>
+<script type="module" src="app.js?v=15"></script>
 </body>
 </html>

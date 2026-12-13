@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
-import { initBuilder } from "./builder.js?v=9";
+import { initBuilder } from "./builder.js?v=14";
 
 /* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
 const SUPABASE_URL = "https://oskbyasvqhqvcktnuboa.supabase.co";        // Supabase > Project Settings > API > Project URL
@@ -544,7 +544,7 @@ async function cardImage(id) {
   return url;
 }
 
-let dkPlayer = null, dkDraw = 0, dkDecks = [];
+let dkPlayer = null, dkDraw = 0, dkDecks = [], dkPick = null;   // dkPick: se esta eligiendo la portada
 async function fillSavedDecks() {
   const sel = $("#dkSaved"); sel.textContent = "";
   const first = el("option", null, "—"); first.value = ""; sel.appendChild(first);
@@ -564,6 +564,7 @@ function deckButtons(d) {
 }
 function openDeck(p, name) {
   dkPlayer = p;
+  dkPick = null;
   $("#dkForm").hidden = false;
   $("#dkForm").reset();
   $("#dkTitle").textContent = "Mazo de " + name;
@@ -596,6 +597,12 @@ async function drawDeck(list) {
       const label = cardInfo[id] ? cardInfo[id].name : "Carta " + id;
       const c = el("div", "dk-card", label); c.title = label; grid.appendChild(c);
       if (n > 1) c.appendChild(el("i", null, "x" + n));
+      if (dkPick) {
+        const pick = dkPick;
+        c.classList.add("pick"); c.tabIndex = 0; c.setAttribute("role", "button"); c.setAttribute("aria-label", "Usar " + label + " como portada");
+        c.addEventListener("click", () => pick(id));
+        c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(id); } });
+      }
       cardImage(id).then((url) => {
         if (url) { const img = el("img"); img.src = url; img.alt = label; img.onerror = () => img.remove(); c.insertBefore(img, c.querySelector("i")); return; }
         if (cardInfo[id] || turn !== dkDraw) return;
@@ -775,10 +782,23 @@ function renderProfile(st) {
 }
 
 /* ---------- tarjeta de perfil y edicion ---------- */
+/* La posicion y el zoom del fondo viajan al final de la direccion: "...jpg#x,y,zoom". */
+function readBg(value) {
+  const [url, frag] = String(value || "").split("#");
+  const n = (frag || "").split(",").map(Number);
+  const num = (i, def, min, max) => (frag && Number.isFinite(n[i]) ? Math.min(max, Math.max(min, n[i])) : def);
+  return { url: url, x: num(0, 50, 0, 100), y: num(1, 50, 0, 100), z: num(2, 100, 100, 300) };
+}
+function placeBg(img, bg) {
+  if (img.getAttribute("src") !== bg.url) img.src = bg.url;
+  img.style.objectPosition = bg.x + "% " + bg.y + "%";
+  img.style.transformOrigin = bg.x + "% " + bg.y + "%";
+  img.style.transform = "scale(" + bg.z / 100 + ")";
+}
 function profileCard(prof, name) {
   const card = el("div", "pcard");
   if (prof && prof.color) card.style.borderColor = prof.color;
-  if (prof && safeImg(prof.background)) { const bg = el("img", "bg"); bg.src = safeImg(prof.background); bg.alt = ""; bg.onerror = () => bg.remove(); card.appendChild(bg); }
+  if (prof && safeImg(prof.background)) { const bg = el("img", "bg"); bg.alt = ""; bg.onerror = () => bg.remove(); placeBg(bg, readBg(prof.background)); card.appendChild(bg); }
   const inner = el("div", "pinner");
   const face = el("span", "face xl", Array.from(name || "?")[0].toUpperCase());
   if (prof && prof.color) face.style.borderColor = prof.color;
@@ -807,7 +827,11 @@ function pfMsg(text, kind) { const m = $("#pfStatus"); m.textContent = text || "
 function drawDraft() {
   $("#pfCardName").textContent = draft.fav_card ? "Elegida: " + draft.fav_card_name : "Ninguna";
   $("#pfCardArt").disabled = !draft.fav_card;
-  const prev = $("#pfPreview"); prev.hidden = !draft.background; if (draft.background) prev.src = draft.background;
+  $("#pfAdjust").hidden = !draft.background;
+  if (!draft.background) return;
+  const bg = readBg(draft.background);
+  placeBg($("#pfPreview"), bg);
+  $("#pfX").value = bg.x; $("#pfY").value = bg.y; $("#pfZ").value = bg.z;
 }
 function openProfile(prof) {
   draft = { fav_card: prof.fav_card || null, fav_card_name: prof.fav_card_name || "", background: prof.background || "" };
@@ -836,9 +860,10 @@ async function searchFav() {
 async function uploadBackground(file) {
   pfMsg("Subiendo…");
   try {
-    const bmp = await createImageBitmap(file), c = el("canvas"); c.width = 1200; c.height = 400;
-    const scale = Math.max(c.width / bmp.width, c.height / bmp.height);
-    c.getContext("2d").drawImage(bmp, (c.width - bmp.width * scale) / 2, (c.height - bmp.height * scale) / 2, bmp.width * scale, bmp.height * scale);
+    const bmp = await createImageBitmap(file), c = el("canvas");
+    const scale = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
     const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.8));
     const path = me.id + "/fondo.jpg";
     const r = await sb.storage.from("perfiles").upload(path, blob, { upsert: true, contentType: "image/jpeg" });
@@ -847,6 +872,29 @@ async function uploadBackground(file) {
     drawDraft(); pfMsg("Fondo cargado. Tocá Guardar.", "ok");
   } catch (e) { pfMsg("No se pudo subir: " + e.message + ". ¿Corriste perfil.sql?", "err"); }
 }
+function moveBg(change) {
+  const bg = Object.assign(readBg(draft.background), change);
+  draft.background = bg.url + "#" + Math.round(bg.x) + "," + Math.round(bg.y) + "," + Math.round(bg.z);
+  drawDraft();
+}
+[["pfX", "x"], ["pfY", "y"], ["pfZ", "z"]].forEach((f) => $("#" + f[0]).addEventListener("input", (e) => moveBg({ [f[1]]: Number(e.target.value) })));
+/* Arrastrar la imagen con el mouse o el dedo. */
+let drag = null;
+$("#pfFrame").addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  const img = $("#pfPreview"), box = e.currentTarget.getBoundingClientRect(), bg = readBg(draft.background);
+  if (!img.naturalWidth) return;
+  const scale = Math.max(box.width / img.naturalWidth, box.height / img.naturalHeight) * bg.z / 100;
+  drag = { px: e.clientX, py: e.clientY, x: bg.x, y: bg.y, overX: img.naturalWidth * scale - box.width, overY: img.naturalHeight * scale - box.height };
+  e.currentTarget.setPointerCapture(e.pointerId);
+});
+$("#pfFrame").addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const clamp = (v) => Math.min(100, Math.max(0, v));
+  moveBg({ x: drag.overX > 1 ? clamp(drag.x - (e.clientX - drag.px) / drag.overX * 100) : drag.x,
+           y: drag.overY > 1 ? clamp(drag.y - (e.clientY - drag.py) / drag.overY * 100) : drag.y });
+});
+["pointerup", "pointercancel"].forEach((t) => $("#pfFrame").addEventListener(t, () => { drag = null; }));
 $("#pfClose").addEventListener("click", () => $("#pfDlg").close());
 $("#pfSearch").addEventListener("click", searchFav);
 $("#pfCard").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchFav(); } });
@@ -883,14 +931,29 @@ async function copyDeck(d, button) {
   try { await navigator.clipboard.writeText(code); button.textContent = "¡Copiado!"; setTimeout(() => { button.textContent = "Copiar para Omega"; }, 2500); }
   catch (e) { window.prompt("Copiá este código y pegalo en Omega:", code); }
 }
-function viewDeck(d) {
+function viewDeck(d, pick) {
   dkPlayer = null;
+  dkPick = pick || null;
   $("#dkForm").hidden = true;
-  $("#dkTitle").textContent = d.name;
+  $("#dkTitle").textContent = pick ? "Tocá la carta para la portada" : d.name;
   drawDeck(d.cards);
   $("#deckDlg").showModal();
 }
 let armedDeck = null;
+function chooseCover(d) {
+  viewDeck(d, async (id) => {
+    dkPick = null;
+    const r = await sb.from("saved_decks").update({ cards: Object.assign({}, d.cards, { cover: id }) }).eq("id", d.id);
+    $("#deckDlg").close();
+    if (r.error) banner("No se pudo cambiar la portada: " + r.error.message);
+    await load();
+  });
+}
+async function toBuilder(d) {
+  if (!builder) return;
+  show("builder"); window.scrollTo(0, 0);
+  await builder.edit(d);
+}
 function renderUploaded() {
   const box = $("#p-saved"); box.textContent = "";
   const owner = profileIdent && profileIdent.indexOf("u:") === 0 ? profileIdent.slice(2) : null;
@@ -905,7 +968,7 @@ function renderUploaded() {
     const item = el("div", "mydeck");
     const cover = el("button", "cover"); cover.type = "button"; cover.setAttribute("aria-label", "Ver las cartas de " + d.name);
     cover.addEventListener("click", () => viewDeck(d));
-    const first = d.cards.extra[0] || d.cards.main[0];
+    const first = d.cards.cover || d.cards.extra[0] || d.cards.main[0];
     if (first) cardImage(first).then((url) => { if (!url) return; const img = el("img"); img.src = url; img.alt = ""; img.onerror = () => img.remove(); cover.appendChild(img); });
     item.appendChild(cover);
     const info = el("div", "mdinfo");
@@ -914,7 +977,9 @@ function renderUploaded() {
     const tools = el("div", "tools");
     const copy = el("button", "small solid", "Copiar para Omega"); copy.type = "button"; copy.addEventListener("click", () => copyDeck(d, copy)); tools.appendChild(copy);
     const see = el("button", "small", "Ver cartas"); see.type = "button"; see.addEventListener("click", () => viewDeck(d)); tools.appendChild(see);
+    const build = el("button", "small", "Abrir en Deck builder"); build.type = "button"; build.addEventListener("click", () => toBuilder(d)); tools.appendChild(build);
     if (mine) {
+      const pic = el("button", "small", "Cambiar portada"); pic.type = "button"; pic.addEventListener("click", () => chooseCover(d)); tools.appendChild(pic);
       const del = el("button", "small", armedDeck === d.id ? "¿Seguro?" : "Borrar"); del.type = "button";
       del.addEventListener("click", async () => {
         if (armedDeck !== d.id) { armedDeck = d.id; del.textContent = "¿Seguro?"; setTimeout(() => { armedDeck = null; del.textContent = "Borrar"; }, 4000); return; }
