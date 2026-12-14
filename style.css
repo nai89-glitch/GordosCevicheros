@@ -273,3 +273,37 @@ button.cover { position: relative; width: 100%; max-width: 220px; aspect-ratio: 
 .side.void { border-color: #c99a2e; border-style: dashed; background: var(--surface-2); }
 .void .result { color: #f0c15a; }
 .voidnote { color: #f0c15a; font-size: .88rem; text-align: center; }
+
+/* ---------- tiempo ---------- */
+.timeout { color: #f0c15a; font-size: .78rem; font-weight: 700; white-space: nowrap; }
+.clock .meta { align-self: center; }
+
+/* ---------- torneos ---------- */
+.tform { display: grid; gap: 10px; align-items: end; }
+@media (min-width: 800px) { .tform { grid-template-columns: 1.2fr 1.6fr 1fr auto; } }
+.tcard > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; cursor: pointer; }
+.tcard > summary b { font-size: 1.25rem; }
+.tbody { display: grid; gap: 12px; margin-top: 14px; min-width: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); font-weight: 600; }
+.chip button { background: none; border: 0; padding: 0 2px; min-height: 0; color: var(--muted); cursor: pointer; }
+.tadd { display: flex; gap: 8px; align-items: center; max-width: 420px; }
+.tadd .combo { flex: 1; }
+.champion { font-size: 1.4rem; font-weight: 700; color: #f0c15a; text-align: center; padding: 10px; border: 2px solid #f0c15a; border-radius: 10px; }
+.fechas { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.bracket { display: flex; gap: 18px; overflow-x: auto; padding-bottom: 8px; }
+.bracket .round { flex: 1 0 220px; display: flex; flex-direction: column; }
+.bbody { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 12px; }
+.round { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.match-box { display: grid; gap: 4px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+.match-box.bye { border-style: dashed; }
+.mline { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; border-left: 3px solid transparent; }
+.mline b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mline .res { font-size: .75rem; font-weight: 700; text-transform: uppercase; }
+.mline.won { border-left-color: #3ddc84; background: rgba(61,220,132,.12); }
+.mline.won .res { color: #52f09a; }
+.mline.lost { border-left-color: #e5484d; }
+.mline.lost .res { color: #ff6b70; }
+.slowpick { align-self: center; }
+@media (min-width: 900px) { .finish { grid-template-columns: minmax(0, 1fr) 190px 230px; align-items: end; gap: 12px; } .slowpick { align-self: end; } }
+.tbody > .scroll-x { max-width: 620px; }

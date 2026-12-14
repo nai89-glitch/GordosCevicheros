@@ -1,5 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
 import { initBuilder } from "./builder.js?v=14";
+import { initTorneos } from "./torneos.js?v=1";
 
 /* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
 const SUPABASE_URL = "https://oskbyasvqhqvcktnuboa.supabase.co";        // Supabase > Project Settings > API > Project URL
@@ -46,6 +47,7 @@ function compute() {
       let p = people.get(id);
       if (!p) { p = { ident: id, name: nameOf(pl), userId: pl.user_id, n: 0, w: 0, l: 0, d: 0, decks: new Map() }; people.set(id, p); }
       p.n++; p[res]++;
+      if (pl.timeout && res === "l") p.t = (p.t || 0) + 1;
       const dk = key(pl.deck);
       if (dk) {
         [p.decks, decks].forEach((m) => {
@@ -374,7 +376,7 @@ function renderGeneral(st) {
   const tiles = $("#g-tiles"); tiles.textContent = "";
   if (!duels.length) {
     tiles.appendChild(emptyMsg("Todavía no hay duelos", "Cuando se guarde el primero aparecen acá las estadísticas."));
-    ["#g-formats", "#g-rank", "#g-decks", "#g-pairs"].forEach((s) => { $(s).textContent = ""; });
+    ["#g-formats", "#g-rank", "#g-decks", "#g-pairs", "#g-time"].forEach((s) => { $(s).textContent = ""; });
     return;
   }
   const t = el("div", "tiles");
@@ -389,6 +391,16 @@ function renderGeneral(st) {
   if (fm.length) {
     fbox.appendChild(table(["Formato", "Duelos"], fm.slice(0, 6).map((f) => { const tr = el("tr"); tr.appendChild(cell(f.name, "name")); tr.appendChild(cell(f.n)); return tr; })));
   }
+
+  const tbox = $("#g-time"); tbox.textContent = "";
+  const slow = Array.from(st.people.values()).filter((p) => p.t).sort((a, b) => b.t - a.t || pct(b.t, b.l) - pct(a.t, a.l));
+  if (!slow.length) tbox.appendChild(el("p", "note", "Nadie perdió por tiempo todavía."));
+  else tbox.appendChild(table(["Jugador", "Por tiempo", "Derrotas", "% de sus derrotas"], slow.map((p, i) => {
+    const tr = el("tr", i === 0 ? "first" : "");
+    const c0 = el("td", "name"); c0.appendChild(el("span", "pos", String(i + 1))); c0.appendChild(document.createTextNode(p.name)); tr.appendChild(c0);
+    [p.t, p.l, pct(p.t, p.l) + "%"].forEach((v) => tr.appendChild(cell(v)));
+    return tr;
+  })));
 
   const rank = $("#g-rank"); rank.textContent = "";
   const players = Array.from(st.people.values()).sort((a, b) => (b.w - a.w) || (pct(b.w, b.n) - pct(a.w, a.n)) || (b.n - a.n));
@@ -436,6 +448,7 @@ function sideCard(d, side) {
     const who = el("div", "who");
     who.appendChild(el("b", null, name));
     if (p.deck) who.appendChild(el("span", null, p.deck));
+    if (p.timeout) who.appendChild(el("span", "timeout", "⏱ Sin tiempo"));
     row.appendChild(who);
     box.appendChild(row);
   });
@@ -451,6 +464,7 @@ function duelItem(d) {
   if (d.winner === "void") li.appendChild(el("div", "voidnote", "Se crasheó Omega: la partida no cuenta."));
   const meta = el("div", "meta");
   if (KINDS[d.kind] && d.kind !== "1v1") meta.appendChild(el("span", "tag", KINDS[d.kind].tag));
+  if (d.tournament_id && torneos.name(d.tournament_id)) meta.appendChild(el("span", "tag", "Torneo: " + torneos.name(d.tournament_id)));
   if (d.format) meta.appendChild(el("span", null, d.format));
   if (d.platform) meta.appendChild(el("span", null, d.platform));
   meta.appendChild(el("span", null, fmtDate(d.created_at)));
@@ -693,8 +707,8 @@ function confirmButton(id, label, action) {
   b.addEventListener("click", () => {
     clearTimeout(armTimer);
     if (armed !== id) {
-      armed = id; renderRooms();
-      armTimer = setTimeout(() => { armed = null; renderRooms(); }, 5000);
+      armed = id; redrawRooms();
+      armTimer = setTimeout(() => { armed = null; redrawRooms(); }, 5000);
       return;
     }
     armed = null; b.disabled = true; action();
@@ -704,7 +718,10 @@ function confirmButton(id, label, action) {
 function renderRooms() {
   const box = $("#g-rooms"); box.textContent = "";
   $("#roomsPanel").hidden = !rooms.length;
-  rooms.forEach((d) => {
+  rooms.forEach((d) => box.appendChild(roomCard(d)));
+}
+function redrawRooms() { renderRooms(); torneos.render(); }
+function roomCard(d) {
     const room = el("div", "room");
     const vs = el("div", "vs");
     vs.appendChild(el("b", null, sideLabel(d, "a")));
@@ -713,6 +730,7 @@ function renderRooms() {
     room.appendChild(vs);
     const meta = el("div", "meta");
     meta.appendChild(el("span", "tag", "En curso"));
+    if (d.tournament_id && torneos.name(d.tournament_id)) meta.appendChild(el("span", "tag", "Torneo: " + torneos.name(d.tournament_id)));
     meta.appendChild(el("span", null, "Empezó hace " + elapsed(d.created_at)));
     if (d.kind !== "1v1" && KINDS[d.kind]) meta.appendChild(el("span", null, KINDS[d.kind].tag));
     if (d.format) meta.appendChild(el("span", null, d.format));
@@ -731,14 +749,26 @@ function renderRooms() {
     if (mine) tools.appendChild(confirmButton(d.id + "x", "Cancelar sala", () => removeDuel(d.id)));
     room.appendChild(deckButtons(d, true));
     room.appendChild(tools);
-    box.appendChild(room);
-  });
+    if (mine || plays) {
+      // Perder por tiempo: gana el otro lado y queda anotado quien fue.
+      const clock = el("div", "tools clock");
+      clock.appendChild(el("span", "meta", "¿Se quedó sin tiempo?"));
+      (d.duel_players || []).forEach((p) => {
+        const name = (p.user_id && profileName(p.user_id)) || p.player_name;
+        clock.appendChild(confirmButton(d.id + "t" + p.id, "⏱ " + name, () => finishDuel(d, p.side === "a" ? "b" : "a", p)));
+      });
+      room.appendChild(clock);
+    }
+    return room;
 }
-async function finishDuel(d, winner) {
-  const r = await sb.rpc("finish_duel", { p_duel: d.id, p_winner: winner });
-  if (!r.error && r.data) sendDiscord("**Duelo terminado**: " + sideLabel(d, "a") + " vs " + sideLabel(d, "b") + "\n" + (winner === "void" ? "Partida inválida (se crasheó Omega)" : winner === "draw" ? "Empate" : "Ganó " + sideNames(d, winner)) + "\nConfirmá que lo viste: " + pageUrl());
+async function finishDuel(d, winner, slow) {
+  const args = { p_duel: d.id, p_winner: winner };
+  if (slow) args.p_timeout = slow.id;
+  const r = await sb.rpc("finish_duel", args);
+  const late = slow ? " (" + ((slow.user_id && profileName(slow.user_id)) || slow.player_name) + " se quedó sin tiempo)" : "";
+  if (!r.error && r.data) sendDiscord("**Duelo terminado**: " + sideLabel(d, "a") + " vs " + sideLabel(d, "b") + "\n" + (winner === "void" ? "Partida inválida (se crasheó Omega)" : winner === "draw" ? "Empate" : "Ganó " + sideNames(d, winner)) + late + "\nConfirmá que lo viste: " + pageUrl());
   await load();
-  if (r.error) banner(/resultado invalido|duels_winner_check/.test(r.error.message) ? "Falta correr invalida.sql en Supabase." : "No se pudo guardar el resultado: " + r.error.message);
+  if (r.error) banner(/resultado invalido|duels_winner_check|finish_duel/.test(r.error.message) ? "Falta correr torneos.sql en Supabase." : "No se pudo guardar el resultado: " + r.error.message);
   else if (!r.data) banner("Esa sala ya estaba cerrada o no podés cerrarla.");
 }
 
@@ -1084,7 +1114,7 @@ function updateLists(st) {
 
 function renderAll() {
   const st = compute();
-  renderRooms(); renderGeneral(st); renderHistory(); renderProfile(st); renderUploaded(); renderDecks(st); updateLists(st);
+  redrawRooms(); renderGeneral(st); renderHistory(); renderProfile(st); renderUploaded(); renderDecks(st); updateLists(st);
   if (me && !prefilled && !$("#a1").value) {
     const n = profileName(me.id); if (n) { $("#a1").value = n; $("#a1").dataset.uid = me.id; prefilled = true; syncLabels(); }
   }
@@ -1097,7 +1127,8 @@ async function load() {
     sb.from("profiles").select("*"),
     sb.from("duels").select("*, duel_players(*), confirmations(user_id)").order("created_at", { ascending: false }).limit(500),
     sb.from("deck_votes").select("*"),
-    sb.from("saved_decks").select("*").order("created_at", { ascending: false }).limit(500)
+    sb.from("saved_decks").select("*").order("created_at", { ascending: false }).limit(500),
+    torneos.load()
   ]);
   const err = res[0].error || res[1].error || res[2].error;
   if (err) { banner("No se pudieron leer los datos: " + err.message + ". Revisá que corriste el archivo setup.sql."); return; }
@@ -1105,7 +1136,8 @@ async function load() {
   uploaded = (res[3] && res[3].data) || [];
   profiles = res[0].data || []; const all = res[1].data || [];
   rooms = all.filter((d) => d.winner === "pending"); duels = all.filter((d) => d.winner !== "pending" && d.winner !== "void");
-  voided = all.filter((d) => d.winner === "void");      // no cuentan en las estadisticas votes = res[2].data || [];
+  voided = all.filter((d) => d.winner === "void");      // no cuentan en las estadisticas
+  votes = res[2].data || [];
   renderAll();
 }
 
@@ -1154,7 +1186,25 @@ function syncLabels() {
   const names = (side) => activeSlots().filter((x) => x.side === side).map((x) => clean($("#" + x.id).value) || "?").join(" y ");
   $("#wat").textContent = "Gana " + names("a");
   $("#wbt").textContent = "Gana " + names("b");
+  const sel = $("#timeout"), was = sel.value;
+  sel.textContent = "";
+  const none = el("option", null, "Nadie"); none.value = ""; sel.appendChild(none);
+  activeSlots().forEach((x) => {
+    const name = clean($("#" + x.id).value); if (!name) return;
+    const o = el("option", null, name); o.value = x.id; sel.appendChild(o);
+  });
+  sel.value = was; if (sel.selectedIndex < 0) sel.value = "";
 }
+/* Si alguien se quedo sin tiempo gana el otro lado; si se marca otra cosa, se borra. */
+$("#timeout").addEventListener("change", (e) => {
+  if (!e.target.value) return;
+  const other = e.target.value[0] === "a" ? "b" : "a";
+  document.querySelector("input[name=winner][value=" + other + "]").checked = true;
+});
+document.querySelectorAll("input[name=winner]").forEach((x) => x.addEventListener("change", () => {
+  const t = $("#timeout").value;
+  if (t && (x.value === t[0] || (x.value !== "a" && x.value !== "b"))) $("#timeout").value = "";
+}));
 $("#kind").addEventListener("input", syncLabels);
 
 /* ---------- buscadores ---------- */
@@ -1211,7 +1261,7 @@ function deckItems() {
   return used.concat(archetypes.filter((n) => !seen.has(norm(n))).map((n) => ({ name: n, hint: "" })));
 }
 
-function combo(input, isDeck) {
+function combo(input, isDeck, source) {
   const list = el("div", "combo-list"); list.id = input.id + "-list"; list.hidden = true; list.setAttribute("role", "listbox");
   input.parentNode.appendChild(list);
   input.setAttribute("role", "combobox"); input.setAttribute("aria-controls", list.id); input.setAttribute("aria-autocomplete", "list");
@@ -1231,7 +1281,7 @@ function combo(input, isDeck) {
     close(); syncLabels();
   }
   function open() {
-    const all = isDeck ? deckItems() : playerItems(input);
+    const all = source ? source() : isDeck ? deckItems() : playerItems(input);
     shown = search(all, query).slice(0, 40);
     const typed = clean(query);
     if (typed && !all.some((it) => norm(it.name) === norm(typed))) {
@@ -1310,10 +1360,12 @@ $("#duelForm").addEventListener("submit", async (ev) => {
     const ident = uid ? "u:" + uid : "n:" + key(name);
     if (seen.has(ident)) { setStatus("Un mismo jugador no puede estar dos veces en el duelo.", "err"); return; }
     seen.add(ident);
-    rows.push({ side: s.side, player_name: name, user_id: uid, deck: clean($("#" + s.id + "d").value) });
+    rows.push({ side: s.side, player_name: name, user_id: uid, deck: clean($("#" + s.id + "d").value), slot: s.id });
   }
   const w = document.querySelector("input[name=winner]:checked");
   const result = w ? w.value : "pending";
+  const slow = w ? $("#timeout").value : "";
+  rows.forEach((r) => { if (slow) r.timeout = r.slot === slow; delete r.slot; });
   const btn = $("#save"); btn.disabled = true; setStatus("Guardando…", "");
   const ins = await sb.from("duels").insert({
     kind: kind, format: clean($("#format").value), platform: $("#platform").value,
@@ -1323,7 +1375,7 @@ $("#duelForm").addEventListener("submit", async (ev) => {
   const pl = await sb.from("duel_players").insert(rows.map((r) => Object.assign({ duel_id: ins.data.id }, r)));
   if (pl.error) {
     await sb.from("duels").delete().eq("id", ins.data.id);
-    setStatus("No se pudo guardar los jugadores: " + pl.error.message, "err"); btn.disabled = false; return;
+    setStatus(/timeout/.test(pl.error.message) ? "Falta correr torneos.sql en Supabase." : "No se pudo guardar los jugadores: " + pl.error.message, "err"); btn.disabled = false; return;
   }
   if (w) {
     const A = rows.filter((r) => r.side === "a").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
@@ -1333,6 +1385,7 @@ $("#duelForm").addEventListener("submit", async (ev) => {
     sendDiscord("**Duelo" + (kind === "1v1" ? "" : " " + KINDS[kind].tag) + (fmt ? " (" + fmt + ")" : "") + "**: " + A + " vs " + B + "\n" + winTxt + "\nConfirmá que lo viste: " + pageUrl());
   }
   if (w) w.checked = false;
+  $("#timeout").value = "";
   $("#note").value = "";
   setStatus(w ? "Duelo guardado en el historial." : "", "ok");
   btn.disabled = false;
@@ -1347,6 +1400,7 @@ function show(v) {
   document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.view === v ? "page" : "false"));
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+const torneos = sb ? initTorneos({ sb: sb, $: $, el: el, clean: clean, key: key, me: () => me, profiles: () => profiles, profileName: profileName, roomCard: roomCard, combo: combo, banner: banner, reload: load }) : null;
 const builder = sb ? initBuilder({ sb: sb, $: $, el: el, norm: norm, clean: clean, cardImage: cardImage, parseDeck: parseDeck, profileName: profileName, me: () => me }) : null;
 document.querySelector("nav button[data-view=builder]").addEventListener("click", () => { if (builder) builder.open(); });
 document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => { document.querySelector("nav button[data-view=" + b.dataset.go + "]").click(); window.scrollTo(0, 0); }));

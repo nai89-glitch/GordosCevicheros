@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 <div class="topbar">
@@ -14,6 +14,7 @@
     <nav aria-label="Secciones" id="menu" hidden>
       <button type="button" data-view="general">General</button>
       <button type="button" data-view="new">Nuevo duelo</button>
+      <button type="button" data-view="cup">Torneos</button>
       <button type="button" data-view="builder">Deck builder</button>
       <button type="button" data-view="history">Historial</button>
       <button type="button" data-view="profile">Perfil</button>
@@ -43,6 +44,7 @@
         <button type="button" class="hero" data-go="new"><em>VS</em><span><b>Nuevo duelo</b><small>Abrí una sala o anotá el resultado</small></span></button>
         <button type="button" class="hero" data-go="builder"><em>DECK</em><span><b>Deck builder</b><small>Armá y guardá tus mazos</small></span></button>
         <div class="side-links">
+          <button type="button" data-go="cup">Torneos</button>
           <button type="button" data-go="history">Historial</button>
           <button type="button" data-go="profile">Perfiles</button>
           <button type="button" data-go="decks">Votar mazos</button>
@@ -51,6 +53,7 @@
       <div class="panel" id="roomsPanel" hidden><h2>Duelos en curso</h2><div id="g-rooms"></div></div>
       <div class="panel"><h2>Resumen</h2><div id="g-tiles"></div><div id="g-formats"></div></div>
       <div class="panel"><h2>Estadísticas de mazos</h2><div id="g-decks"></div></div>
+      <div class="panel"><h2>Perdidas por tiempo</h2><div id="g-time"></div></div>
       <div class="grid2 rank-row">
         <div class="panel"><h2>Ranking de jugadores</h2><div id="g-rank"></div></div>
         <div class="panel"><h2>Parejas Tag</h2><div id="g-pairs"></div></div>
@@ -113,6 +116,7 @@
               <label><input type="radio" name="winner" value="void"><span>Se crasheó (inválida)</span></label>
             </div>
           </fieldset>
+          <label class="f slowpick" for="timeout">⏱ ¿Quién se quedó sin tiempo?<select id="timeout"><option value="">Nadie</option></select></label>
           <button class="primary" type="submit" id="save">Empezar duelo</button>
           </div>
           <details><summary>Agregar una nota</summary><label class="f" for="note">Nota (opcional)<textarea id="note" maxlength="200" rows="2"></textarea></label></details>
@@ -121,6 +125,22 @@
         </form>
         <datalist id="formatsList"></datalist>
       </div>
+    </section>
+
+    <section class="view" id="view-cup" hidden>
+      <div class="panel">
+        <h2>Torneos</h2>
+        <form id="tForm" class="tform" autocomplete="off">
+          <label class="f" for="tName">Nombre<input type="text" id="tName" maxlength="40" placeholder="Ej: Copa Cevichera"></label>
+          <label class="f" for="tMode">Tipo
+            <select id="tMode"><option value="league">Liga: todos contra todos, por puntos</option><option value="bracket">Llaves al azar: el que pierde queda afuera</option></select>
+          </label>
+          <label class="f" for="tFormat">Formato<input type="text" id="tFormat" list="formatsList" maxlength="40" placeholder="Opcional"></label>
+          <button class="primary" type="submit">Crear torneo</button>
+        </form>
+        <p class="status" id="tStatus" role="status"></p>
+      </div>
+      <div id="t-list"></div>
     </section>
 
     <section class="view" id="view-builder" hidden>
@@ -279,6 +299,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=18"></script>
+<script type="module" src="app.js?v=19"></script>
 </body>
 </html>
