@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 <div class="topbar">
@@ -110,6 +110,7 @@
               <label><input type="radio" name="winner" value="a"><span id="wat">Gana A</span></label>
               <label><input type="radio" name="winner" value="b"><span id="wbt">Gana B</span></label>
               <label><input type="radio" name="winner" value="draw"><span>Empate</span></label>
+              <label><input type="radio" name="winner" value="void"><span>Se crasheó (inválida)</span></label>
             </div>
           </fieldset>
           <button class="primary" type="submit" id="save">Empezar duelo</button>
@@ -211,9 +212,8 @@
   <div class="dk-head"><h2 id="dkTitle">Mazo</h2><button class="small" type="button" id="dkClose">Cerrar</button></div>
   <div id="dkView"></div>
   <form id="dkForm">
+    <div class="f"><label for="dkName">Nombre del mazo</label><div class="combo"><input type="text" id="dkName" maxlength="40" placeholder="Buscar mazo"></div></div>
     <label class="f" for="dkSaved">Usar un mazo del deck builder<select id="dkSaved"></select></label>
-    <label class="f" for="dkName">Nombre del mazo<input type="text" id="dkName" maxlength="40" list="dkNames"></label>
-    <datalist id="dkNames"></datalist>
     <label class="f" for="dkFile">Archivo .ydk<input type="file" id="dkFile" accept=".ydk,.txt"></label>
     <label class="f" for="dkText">O pegá acá el código de Omega o el contenido del .ydk<textarea id="dkText" rows="4"></textarea></label>
     <div class="actions"><button class="primary" type="submit" id="dkSave">Guardar</button><button type="button" id="dkRemove">Quitar lista</button></div>
@@ -279,6 +279,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=15"></script>
+<script type="module" src="app.js?v=18"></script>
 </body>
 </html>

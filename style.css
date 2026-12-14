@@ -254,10 +254,22 @@ input[type=range] { width: 100%; }
 input[type=color] { width: 70px; height: 36px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; }
 
 /* mazos subidos */
-.mydecks { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
-.mydeck { display: flex; gap: 12px; padding: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
-button.cover { flex: none; align-self: flex-start; width: 86px; aspect-ratio: 59 / 86; padding: 0; overflow: hidden; background: var(--bg); }
-.cover img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.mdinfo { min-width: 0; display: grid; gap: 4px; align-content: start; overflow-wrap: anywhere; }
+.mydecks { display: grid; gap: 22px 16px; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); }
+.mydeck { display: grid; gap: 8px; justify-items: center; align-content: start; min-width: 0; text-align: center; }
+button.cover { position: relative; width: 100%; max-width: 220px; aspect-ratio: 1; padding: 0; overflow: hidden; border-radius: 16px; border: 2px solid #c93a62; background: var(--surface-2); box-shadow: 0 0 14px rgba(201,58,98,.4); }
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; display: block; }
+.cover img.whole { transform: scale(1.45); transform-origin: 50% 36%; }
+.tname { position: absolute; z-index: 1; left: 10px; right: 10px; bottom: 12px; padding: 7px 8px; border-radius: 10px; background: rgba(12,13,22,.82); color: #fff; font-weight: 700; font-size: 1rem; line-height: 1.2; overflow-wrap: anywhere; }
+.mydeck .tools { justify-content: center; }
+.mdinfo { min-width: 0; display: grid; gap: 4px; justify-items: center; overflow-wrap: anywhere; }
+.mdinfo b { font-size: 1.25rem; }
+.mdinfo .tools { justify-content: center; }
 .dk-card.pick { cursor: pointer; }
 .dk-card.pick:hover, .dk-card.pick:focus-visible { outline: 3px solid var(--accent-text); }
+
+/* partida invalida */
+.seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 700px) { .seg { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.side.void { border-color: #c99a2e; border-style: dashed; background: var(--surface-2); }
+.void .result { color: #f0c15a; }
+.voidnote { color: #f0c15a; font-size: .88rem; text-align: center; }

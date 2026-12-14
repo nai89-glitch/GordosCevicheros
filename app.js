@@ -22,7 +22,7 @@ function fmtDate(iso) {
 function safeImg(url) { return typeof url === "string" && url.indexOf("https://") === 0 ? url : ""; }
 
 let session = null, me = null;
-let profiles = [], duels = [], rooms = [], votes = [], uploaded = [];
+let profiles = [], duels = [], voided = [], rooms = [], votes = [], uploaded = [];
 let view = "general", profileIdent = null, armed = null, armTimer = null, prefilled = false;
 
 function banner(msg) { const b = $("#banner"); b.textContent = msg || ""; b.hidden = !msg; }
@@ -132,10 +132,10 @@ async function findCard(name) {
 }
 /* La imagen la baja la funcion "carta" de Supabase: el navegador no puede hacerlo directo. */
 let artWarned = false;
-async function fetchArt(id, tipo, file) {
+async function fetchArt(id, tipo, file, quiet) {
   const r = await sb.functions.invoke("carta", { body: { id: id, tipo: tipo, archivo: file } });
   if (!r.error) return artUrl(file) + "?v=" + Date.now();
-  if (!artWarned) { artWarned = true; banner("No se pudo traer una imagen automática. Revisá que la función \"carta\" esté publicada en Supabase."); }
+  if (!quiet && !artWarned) { artWarned = true; banner("No se pudo traer una imagen automática. Revisá que la función \"carta\" esté publicada en Supabase."); }
   return "";
 }
 async function saveArt(id, blob) {
@@ -420,9 +420,9 @@ function profileName(id) { const p = profiles.find((x) => x.id === id); return p
 
 /* Un lado del duelo: VICTORY / DEFEAT y sus jugadores. Los registrados llevan foto; los invitados solo el nombre. */
 function sideCard(d, side) {
-  const result = d.winner === "draw" ? "draw" : d.winner === side ? "win" : "loss";
+  const result = d.winner === "void" ? "void" : d.winner === "draw" ? "draw" : d.winner === side ? "win" : "loss";
   const box = el("div", "side " + result);
-  box.appendChild(el("strong", "result", { win: "Victory", loss: "Defeat", draw: "Draw" }[result]));
+  box.appendChild(el("strong", "result", { win: "Victory", loss: "Defeat", draw: "Draw", void: "Inválida" }[result]));
   (d.duel_players || []).filter((p) => p.side === side).forEach((p) => {
     const prof = p.user_id ? profiles.find((x) => x.id === p.user_id) : null;
     const name = (prof && prof.name) || p.player_name;
@@ -448,6 +448,7 @@ function duelItem(d) {
   vs.appendChild(el("span", "versus", "VS"));
   vs.appendChild(sideCard(d, "b"));
   li.appendChild(vs);
+  if (d.winner === "void") li.appendChild(el("div", "voidnote", "Se crasheó Omega: la partida no cuenta."));
   const meta = el("div", "meta");
   if (KINDS[d.kind] && d.kind !== "1v1") meta.appendChild(el("span", "tag", KINDS[d.kind].tag));
   if (d.format) meta.appendChild(el("span", null, d.format));
@@ -552,17 +553,20 @@ async function fillSavedDecks() {
   dkDecks = (r && r.data) || [];
   dkDecks.forEach((d) => { const o = el("option", null, d.name + " (" + (profileName(d.owner) || "?") + ")"); o.value = d.id; sel.appendChild(o); });
 }
-function deckButtons(d) {
+function deckButtons(d, editing) {
   const box = el("div", "tools");
   (d.duel_players || []).forEach((p) => {
     const name = (p.user_id && profileName(p.user_id)) || p.player_name, n = cardCount(p.deck_list);
-    const b = el("button", "small", n ? "Ver mazo de " + name + " (" + n + ")" : "+ Mazo de " + name); b.type = "button";
-    b.addEventListener("click", () => openDeck(p, name));
+    const label = editing ? "✎ Mazo de " + name + (p.deck ? ": " + p.deck : "") : n ? "Ver mazo de " + name + " (" + n + ")" : "+ Mazo de " + name;
+    const b = el("button", "small", label); b.type = "button";
+    b.addEventListener("click", () => openDeck(p, name, editing));
     box.appendChild(b);
   });
   return box;
 }
-function openDeck(p, name) {
+function openDeck(p, name, editing) {
+  // En una sala en curso el formulario va arriba de las cartas, para cambiar el mazo sin bajar.
+  if (editing) $("#deckDlg").insertBefore($("#dkForm"), $("#dkView")); else $("#deckDlg").appendChild($("#dkForm"));
   dkPlayer = p;
   dkPick = null;
   $("#dkForm").hidden = false;
@@ -571,8 +575,6 @@ function openDeck(p, name) {
   $("#dkName").value = p.deck || "";
   $("#dkStatus").textContent = ""; $("#dkStatus").className = "status";
   $("#dkRemove").hidden = !cardCount(p.deck_list);
-  const dl = $("#dkNames"); dl.textContent = "";
-  Array.from(compute().decks.values()).forEach((x) => { const o = el("option"); o.value = x.name; dl.appendChild(o); });
   drawDeck(p.deck_list);
   fillSavedDecks();
   $("#deckDlg").showModal();
@@ -722,29 +724,32 @@ function renderRooms() {
     const plays = me && (d.duel_players || []).some((p) => p.user_id === me.id);
     const tools = el("div", "tools");
     if (mine || plays) {
-      [["a", "Ganó " + sideNames(d, "a")], ["b", "Ganó " + sideNames(d, "b")], ["draw", "Empate"]].forEach((x) => {
+      [["a", "Ganó " + sideNames(d, "a")], ["b", "Ganó " + sideNames(d, "b")], ["draw", "Empate"], ["void", "Se crasheó (inválida)"]].forEach((x) => {
         tools.appendChild(confirmButton(d.id + x[0], x[1], () => finishDuel(d, x[0])));
       });
     } else tools.appendChild(el("span", "meta", "El resultado lo pone quien juega o quien creó la sala."));
     if (mine) tools.appendChild(confirmButton(d.id + "x", "Cancelar sala", () => removeDuel(d.id)));
-    room.appendChild(deckButtons(d));
+    room.appendChild(deckButtons(d, true));
     room.appendChild(tools);
     box.appendChild(room);
   });
 }
 async function finishDuel(d, winner) {
   const r = await sb.rpc("finish_duel", { p_duel: d.id, p_winner: winner });
-  if (!r.error && r.data) sendDiscord("**Duelo terminado**: " + sideLabel(d, "a") + " vs " + sideLabel(d, "b") + "\n" + (winner === "draw" ? "Empate" : "Ganó " + sideNames(d, winner)) + "\nConfirmá que lo viste: " + pageUrl());
+  if (!r.error && r.data) sendDiscord("**Duelo terminado**: " + sideLabel(d, "a") + " vs " + sideLabel(d, "b") + "\n" + (winner === "void" ? "Partida inválida (se crasheó Omega)" : winner === "draw" ? "Empate" : "Ganó " + sideNames(d, winner)) + "\nConfirmá que lo viste: " + pageUrl());
   await load();
-  if (r.error) banner("No se pudo guardar el resultado: " + r.error.message);
+  if (r.error) banner(/resultado invalido|duels_winner_check/.test(r.error.message) ? "Falta correr invalida.sql en Supabase." : "No se pudo guardar el resultado: " + r.error.message);
   else if (!r.data) banner("Esa sala ya estaba cerrada o no podés cerrarla.");
 }
 
+/* Todo lo terminado, incluidas las partidas invalidas. */
+const finished = () => duels.concat(voided).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 function renderHistory() {
   const box = $("#h-list"); box.textContent = "";
-  if (!duels.length) { box.appendChild(emptyMsg("Sin duelos todavía", "Usá \"Nuevo duelo\" para anotar el primero.")); return; }
-  const ul = el("ul", "log"); duels.slice(0, 80).forEach((d) => ul.appendChild(duelItem(d))); box.appendChild(ul);
-  if (duels.length > 80) box.appendChild(el("p", "note", "Se muestran los últimos 80 de " + duels.length + " duelos."));
+  const all = finished();
+  if (!all.length) { box.appendChild(emptyMsg("Sin duelos todavía", "Usá \"Nuevo duelo\" para anotar el primero.")); return; }
+  const ul = el("ul", "log"); all.slice(0, 80).forEach((d) => ul.appendChild(duelItem(d))); box.appendChild(ul);
+  if (all.length > 80) box.appendChild(el("p", "note", "Se muestran los últimos 80 de " + all.length + " duelos."));
 }
 
 let profileOptionsSig = "";
@@ -777,7 +782,7 @@ function renderProfile(st) {
   if (!ds.length) dbox.appendChild(el("p", "note", "No anotó mazos todavía."));
   else dbox.appendChild(table(["Mazo", "Usos", "G", "% G"], ds.slice(0, 10).map((d) => { const tr = el("tr"); tr.appendChild(cell(d.name, "name")); tr.appendChild(cell(d.n)); tr.appendChild(cell(d.w)); tr.appendChild(cell(pct(d.w, d.n) + "%")); return tr; })));
 
-  const mine = duels.filter((d) => (d.duel_players || []).some((x) => (x.user_id ? "u:" + x.user_id : "n:" + key(x.player_name)) === profileIdent)).slice(0, 10);
+  const mine = finished().filter((d) => (d.duel_players || []).some((x) => (x.user_id ? "u:" + x.user_id : "n:" + key(x.player_name)) === profileIdent)).slice(0, 10);
   const ul = el("ul", "log"); mine.forEach((d) => ul.appendChild(duelItem(d))); rbox.appendChild(ul);
 }
 
@@ -940,6 +945,15 @@ function viewDeck(d, pick) {
   $("#deckDlg").showModal();
 }
 let armedDeck = null;
+/* Portada: solo el arte de la carta. Si no hay (codigos propios de Omega), se acerca la carta entera a su dibujo. */
+async function coverArt(id, box) {
+  const file = "a" + id;
+  if (!art.has(file)) art.set(file, (await exists(artUrl(file))) ? artUrl(file) : await fetchArt(id, "cards_cropped", file, true));
+  let url = art.get(file), whole = false;
+  if (!url) { url = await cardImage(id); whole = true; }
+  if (!url) return;
+  const img = el("img", whole ? "whole" : null); img.src = url; img.alt = ""; img.onerror = () => img.remove(); box.appendChild(img);
+}
 function chooseCover(d) {
   viewDeck(d, async (id) => {
     dkPick = null;
@@ -969,10 +983,10 @@ function renderUploaded() {
     const cover = el("button", "cover"); cover.type = "button"; cover.setAttribute("aria-label", "Ver las cartas de " + d.name);
     cover.addEventListener("click", () => viewDeck(d));
     const first = d.cards.cover || d.cards.extra[0] || d.cards.main[0];
-    if (first) cardImage(first).then((url) => { if (!url) return; const img = el("img"); img.src = url; img.alt = ""; img.onerror = () => img.remove(); cover.appendChild(img); });
+    cover.appendChild(el("span", "tname", d.name));
+    if (first) coverArt(first, cover);
     item.appendChild(cover);
     const info = el("div", "mdinfo");
-    info.appendChild(el("b", null, d.name));
     info.appendChild(el("span", "note", "Main " + d.cards.main.length + " · Extra " + d.cards.extra.length + " · Side " + d.cards.side.length));
     const tools = el("div", "tools");
     const copy = el("button", "small solid", "Copiar para Omega"); copy.type = "button"; copy.addEventListener("click", () => copyDeck(d, copy)); tools.appendChild(copy);
@@ -1090,7 +1104,8 @@ async function load() {
   banner("");
   uploaded = (res[3] && res[3].data) || [];
   profiles = res[0].data || []; const all = res[1].data || [];
-  rooms = all.filter((d) => d.winner === "pending"); duels = all.filter((d) => d.winner !== "pending"); votes = res[2].data || [];
+  rooms = all.filter((d) => d.winner === "pending"); duels = all.filter((d) => d.winner !== "pending" && d.winner !== "void");
+  voided = all.filter((d) => d.winner === "void");      // no cuentan en las estadisticas votes = res[2].data || [];
   renderAll();
 }
 
@@ -1254,6 +1269,7 @@ function combo(input, isDeck) {
   if (isDeck) document.addEventListener("arquetipos", () => { if (document.activeElement === input) open(); });
 }
 ["a1", "a2", "a3", "b1", "b2", "b3"].forEach((id) => { combo($("#" + id), false); combo($("#" + id + "d"), true); });
+combo($("#dkName"), true);
 
 function resolveUser(name) {
   const k = key(name); const p = profiles.find((x) => key(x.name) === k); return p ? p.id : null;
@@ -1265,7 +1281,7 @@ function sendDiscord(text) {
 
 /* Carga de nuevo jugadores, mazos y formato del duelo mas reciente, para la revancha. */
 $("#repeat").addEventListener("click", () => {
-  const d = rooms.concat(duels).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0];
+  const d = rooms.concat(duels, voided).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0];
   if (!d) { setStatus("Todavía no hay ningún duelo para repetir.", "err"); return; }
   $("#kind").value = d.kind; $("#format").value = d.format || "";
   if (d.platform) $("#platform").value = d.platform;
@@ -1303,7 +1319,7 @@ $("#duelForm").addEventListener("submit", async (ev) => {
     kind: kind, format: clean($("#format").value), platform: $("#platform").value,
     note: clean($("#note").value), winner: result
   }).select("id").single();
-  if (ins.error) { setStatus(/duels_winner_check/.test(ins.error.message) ? "Falta actualizar la base: corré actualizar.sql en Supabase." : /duels_kind_check/.test(ins.error.message) ? "Falta actualizar la base: corré actualizar.sql en Supabase para usar 2 contra 1 y 3 contra 3." : "No se pudo guardar: " + ins.error.message, "err"); btn.disabled = false; return; }
+  if (ins.error) { setStatus(/duels_winner_check/.test(ins.error.message) ? "Falta actualizar la base: corré invalida.sql en Supabase." : /duels_kind_check/.test(ins.error.message) ? "Falta actualizar la base: corré actualizar.sql en Supabase para usar 2 contra 1 y 3 contra 3." : "No se pudo guardar: " + ins.error.message, "err"); btn.disabled = false; return; }
   const pl = await sb.from("duel_players").insert(rows.map((r) => Object.assign({ duel_id: ins.data.id }, r)));
   if (pl.error) {
     await sb.from("duels").delete().eq("id", ins.data.id);
@@ -1313,7 +1329,7 @@ $("#duelForm").addEventListener("submit", async (ev) => {
     const A = rows.filter((r) => r.side === "a").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
     const B = rows.filter((r) => r.side === "b").map((r) => r.player_name + (r.deck ? " (" + r.deck + ")" : "")).join(" + ");
     const fmt = clean($("#format").value);
-    const winTxt = result === "draw" ? "Empate" : "Ganó " + rows.filter((r) => r.side === result).map((r) => r.player_name).join(" + ");
+    const winTxt = result === "void" ? "Partida inválida (se crasheó Omega)" : result === "draw" ? "Empate" : "Ganó " + rows.filter((r) => r.side === result).map((r) => r.player_name).join(" + ");
     sendDiscord("**Duelo" + (kind === "1v1" ? "" : " " + KINDS[kind].tag) + (fmt ? " (" + fmt + ")" : "") + "**: " + A + " vs " + B + "\n" + winTxt + "\nConfirmá que lo viste: " + pageUrl());
   }
   if (w) w.checked = false;
@@ -1339,7 +1355,7 @@ $("#profileSel").addEventListener("change", (e) => { profileIdent = e.target.val
 function applySession(s) {
   session = s; me = s ? s.user : null;
   $("#login").hidden = !!s; $("#app").hidden = !s; $("#userbox").hidden = !s; $("#menu").hidden = !s;
-  if (s) { show(view); load().then(showMyHeader); } else { profiles = []; duels = []; rooms = []; votes = []; prefilled = false; }
+  if (s) { show(view); load().then(showMyHeader); } else { profiles = []; duels = []; voided = []; rooms = []; votes = []; prefilled = false; }
 }
 function showMyHeader() {
   if (!me) return;
