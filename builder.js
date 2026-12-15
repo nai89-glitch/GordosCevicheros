@@ -1,49 +1,94 @@
 /* ================= DECK BUILDER ================= */
 const API = "https://db.ygoprodeck.com/api/v7/cardinfo.php";
-const PAGE = 15, DRAFT = "gc-borrador";
-const TYPES = [["", "Todas las cartas"], ["Effect Monster", "Monstruos de efecto"], ["Normal Monster", "Monstruos normales"], ["Fusion Monster", "Fusión"],
-  ["Synchro Monster", "Sincronía"], ["XYZ Monster", "Xyz"], ["Link Monster", "Link"], ["Spell Card", "Mágicas"], ["Trap Card", "Trampas"]];
+const PAGE = 30, DRAFT = "gc-borrador";
 const empty = () => ({ id: null, owner: null, name: "Mazo nuevo", format: "tcg", main: [], extra: [], side: [] });
 
 let H, sb, $, el;
-let deck = empty(), decks = [], lists = [], page = 0, total = 0, target = "main", turn = 0, hand = [], rest = [], started = false;
+let deck = empty(), decks = [], lists = [], points = null, page = 0, target = "main", hand = [], rest = [];
+let all = [], allAt = 0, loading = null, sortDir = 1;
 const cards = new Map();        // id -> datos de la carta
-const pts = new Map();          // id -> puntos Genesys (null = no se puede usar)
+const pts = new Map();          // id -> puntos Genesys segun la base
+
+/* Cartas con puntos puestos el 4/12/2026, por si la base todavia no los tiene. */
+const recent = new Map();
+const RECENT = { "cielo, the veil of raise moon": 7, "kulshe, the beacon of raise moon": 4, "sharna, the blade of raise moon": 4, "squeeze, the new moon of raise moon": 10,
+  "the bright lights of raise moon": 10, "trirealm rift delectation": 13, "trirealm rift vilvortex": 20, "zenet cataract": 20, "zenet per aarkh": 7,
+  "zenet revelator amenhotep": 3, "zenet revelator nefertari": 5, "zenet-nakhte sphinx": 25 };
 
 /* ---------- datos de cartas ---------- */
-function keep(c) {
-  const info = { name: c.name, type: c.type, desc: c.desc || "", extra: /Fusion|Synchro|XYZ|Link/i.test(c.type),
-    noGenesys: /Link|Pendulum/i.test(c.type), ban: c.banlist_info || {},
-    attribute: c.attribute, race: c.race, level: c.level, atk: c.atk, def: c.def, link: c.linkval,
-    date: c.misc_info && c.misc_info[0] && c.misc_info[0].tcg_date, price: c.card_prices && c.card_prices[0] && c.card_prices[0].tcgplayer_price };
-  const p = c.genesys_points ?? (c.misc_info && c.misc_info[0] && c.misc_info[0].genesys_points);
-  (c.card_images || [{ id: c.id }]).forEach((im) => {
-    cards.set(im.id, info);
-    if (p !== undefined) pts.set(im.id, Number(p));
-  });
+/* Version chica de una carta, que es la que se guarda en el navegador. */
+function pack(c) {
+  const m = (c.misc_info && c.misc_info[0]) || {};
+  return { i: (c.card_images || [{ id: c.id }]).map((x) => x.id), n: c.name, t: c.type, d: c.desc || "", r: c.race || "", a: c.attribute || "",
+    l: c.level, k: c.linkval, atk: c.atk, def: c.def, ar: c.archetype || "", b: c.banlist_info || {}, td: m.tcg_date || "", od: m.ocg_date || "",
+    vw: m.viewsweek || 0, v: m.views || 0, p: c.card_prices && c.card_prices[0] && c.card_prices[0].tcgplayer_price, g: c.genesys_points ?? m.genesys_points };
+}
+function register(x) {
+  const info = { name: x.n, type: x.t, desc: x.d, extra: /Fusion|Synchro|XYZ|Link/i.test(x.t), noGenesys: /Link|Pendulum/i.test(x.t), ban: x.b,
+    attribute: x.a, race: x.r, level: x.l, atk: x.atk, def: x.def, link: x.k, date: x.td, price: x.p, arch: x.ar };
+  x.i.forEach((id) => { cards.set(id, info); if (x.g !== undefined && x.g !== null) pts.set(id, Number(x.g)); });
 }
 async function api(params) {
   const r = await fetch(API + "?" + new URLSearchParams(params));
-  if (r.status === 400) return { data: [], meta: { total_rows: 0 } };
+  if (r.status === 400) return { data: [] };
   if (!r.ok) throw new Error("La base de cartas no responde (" + r.status + ")");
   return r.json();
 }
-/* Pide las cartas que faltan. Si una no existe el pedido entero falla, asi que se parte en dos. */
-async function byIds(ids, extra, done) {
+/* Pide cartas sueltas (codigos que no estan en la lista completa). Si una no existe el pedido falla, asi que se parte en dos. */
+async function byIds(ids) {
   if (!ids.length) return;
-  const res = await api(Object.assign({ id: ids.join(","), misc: "yes" }, extra));
-  if (!res.data.length && ids.length > 1) {
-    await byIds(ids.slice(0, ids.length >> 1), extra, done); await byIds(ids.slice(ids.length >> 1), extra, done); return;
-  }
-  res.data.forEach(keep);
-  if (done) done(ids);
+  const res = await api({ id: ids.join(","), misc: "yes" });
+  if (!res.data.length && ids.length > 1) { await byIds(ids.slice(0, ids.length >> 1)); await byIds(ids.slice(ids.length >> 1)); return; }
+  res.data.forEach((c) => register(pack(c)));
 }
 const allIds = () => Array.from(new Set([].concat(deck.main, deck.extra, deck.side)));
-async function complete() {
-  await byIds(allIds().filter((id) => !cards.has(id)));
-  if (rule().mode === "genesys") {
-    await byIds(allIds().filter((id) => !pts.has(id)), { format: "genesys" }, (ids) => ids.forEach((id) => { if (!pts.has(id)) pts.set(id, null); }));
-  }
+const complete = () => byIds(allIds().filter((id) => !cards.has(id)));
+
+/* La lista completa se baja una vez por dia y queda en el navegador (IndexedDB). */
+function idb(mode, work) {
+  return new Promise((resolve) => {
+    try {
+      const open = indexedDB.open("gc-cartas", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("base");
+      open.onerror = () => resolve(null);
+      open.onsuccess = () => {
+        const tx = open.result.transaction("base", mode), req = work(tx.objectStore("base"));
+        tx.oncomplete = () => { resolve(req.result); open.result.close(); };
+        tx.onerror = tx.onabort = () => { resolve(null); open.result.close(); };
+      };
+    } catch (e) { resolve(null); }
+  });
+}
+function use(data, at) {
+  all = data; allAt = at; data.forEach(register);
+  const dl = $("#fArchList"); dl.textContent = "";
+  Array.from(new Set(data.map((x) => x.ar).filter(Boolean))).sort().forEach((a) => { const o = el("option"); o.value = a; dl.appendChild(o); });
+}
+async function download() {
+  const res = await Promise.all([api({ misc: "yes" }), api({ misc: "yes", format: "genesys" })]);
+  const points = new Map(res[1].data.map((c) => { const m = (c.misc_info && c.misc_info[0]) || {}; return [c.id, c.genesys_points ?? m.genesys_points]; }));
+  const data = res[0].data.filter((c) => !/Token|Skill/i.test(c.type)).map((c) => { const x = pack(c); x.g = points.get(c.id); return x; });
+  if (!data.length) throw new Error("La base de cartas vino vacía. Probá de nuevo.");
+  return data;
+}
+function loadBase(force) {
+  if (loading) return loading;
+  if (!force && all.length && Date.now() - allAt < 864e5) return Promise.resolve();
+  loading = (async () => {
+    const saved = force ? null : await idb("readonly", (s) => s.get("cartas"));
+    if (saved && Date.now() - saved.at < 864e5) return use(saved.data, saved.at);
+    if (!all.length) message("Bajando la base de cartas… (tarda un poco, solo la primera vez del día)");
+    try {
+      const data = await download();
+      use(data, Date.now());
+      await idb("readwrite", (s) => s.put({ at: allAt, data: data }, "cartas"));
+    } catch (e) {
+      const old = saved || await idb("readonly", (s) => s.get("cartas"));
+      if (!old) throw e;
+      use(old.data, old.at); say("No se pudo actualizar la base; se usa la que ya tenías.", "err");
+    }
+  })().finally(() => { loading = null; });
+  return loading;
 }
 
 /* ---------- reglas de cada formato ---------- */
@@ -66,14 +111,19 @@ function limitOf(id, r) {
     if (s.startsWith("semi")) return 2;
     return s.startsWith("limited") ? 1 : 3;
   }
-  if (r.mode === "genesys") return c.noGenesys || pts.get(id) === null ? 0 : 3;
+  if (r.mode === "genesys") return c.noGenesys ? 0 : 3;
   const v = (r.cards || {})[H.norm(c.name)];
   if (r.mode === "trinity") return v === 0 ? 0 : v === "s" || v === "c" ? 1 : 3;
   if (r.mode === "points") return 3;
   return v === undefined ? 3 : v;
 }
 function pointsOf(id, r) {
-  if (r.mode === "genesys") return pts.get(id) || 0;
+  if (r.mode === "genesys") {
+    const name = H.norm(nameOf(id));
+    // La lista pegada por ustedes manda sobre la base.
+    if (points) return points.rules.cards[name] || 0;
+    return pts.get(id) || recent.get(name) || 0;
+  }
   if (r.mode === "points") return (r.cards || {})[H.norm(nameOf(id))] || 0;
   return 0;
 }
@@ -118,6 +168,7 @@ function statsLine(c) {
   if (c.race) parts.push(c.race);
   if (c.link) parts.push("Link " + c.link);
   else if (c.level) parts.push((/XYZ/i.test(c.type) ? "Rango " : "Nivel ") + c.level);
+  if (c.arch) parts.push("Arquetipo " + c.arch);
   if (c.atk !== undefined) parts.push("ATK " + (c.atk < 0 ? "?" : c.atk));
   if (c.def !== undefined && !c.link) parts.push("DEF " + (c.def < 0 ? "?" : c.def));
   return parts.join(" · ");
@@ -178,38 +229,136 @@ const badgeFor = (id, r) => {
   const max = limitOf(id, r);
   return max === 3 ? null : max === 0 ? "✕" : max;
 };
-let results = [];
-async function search() {
-  const mine = ++turn, grid = $("#bResults");
-  grid.textContent = ""; grid.appendChild(el("p", "note", "Buscando…"));
-  const q = { misc: "yes", num: PAGE, offset: page * PAGE, sort: $("#bSort").value };
-  if (H.clean($("#bSearch").value)) q.fname = H.clean($("#bSearch").value);
-  if ($("#bType").value) q.type = $("#bType").value;
-  if (deck.format === "genesys") q.format = "genesys";
-  if (deck.format === "tcg") q.format = "tcg";
-  try {
-    const res = await api(q);
-    if (mine !== turn) return;
-    res.data.forEach(keep);
-    results = res.data.map((c) => c.card_images[0].id);
-    total = (res.meta && res.meta.total_rows) || results.length;
-    drawResults();
-  } catch (e) { if (mine === turn) { grid.textContent = ""; grid.appendChild(el("p", "note", e.message)); } }
+/* ---------- busqueda y filtros ---------- */
+const SUBTYPES = {
+  monster: ["Effect", "Normal", "Tuner", "Flip", "Ritual", "Fusion", "Synchro", "XYZ", "Link", "Pendulum", "Spirit", "Union", "Gemini", "Toon"],
+  spell: ["Normal", "Quick-Play", "Continuous", "Equip", "Field", "Ritual"],
+  trap: ["Normal", "Continuous", "Counter"]
+};
+const RACES = ["Aqua", "Beast", "Beast-Warrior", "Creator-God", "Cyberse", "Dinosaur", "Divine-Beast", "Dragon", "Fairy", "Fiend", "Fish", "Illusion", "Insect", "Machine",
+  "Plant", "Psychic", "Pyro", "Reptile", "Rock", "Sea Serpent", "Spellcaster", "Thunder", "Warrior", "Winged Beast", "Wyrm", "Zombie"];
+const kindOf = (t) => (/Spell/i.test(t) ? "spell" : /Trap/i.test(t) ? "trap" : "monster");
+const val = (id) => H.clean($("#" + id).value);
+function message(text) { const g = $("#bResults"); g.textContent = ""; g.appendChild(el("p", "note", text)); $("#bPage").textContent = ""; $("#bPages").textContent = ""; }
+
+function subtypeOptions() {
+  const sel = $("#fSub"), kind = $("#fKind").value, was = sel.value;
+  sel.textContent = "";
+  const add = (v, label) => { const o = el("option", null, label); o.value = v; sel.appendChild(o); };
+  add("", "Todos");
+  (kind ? [kind] : ["monster", "spell", "trap"]).forEach((k) => SUBTYPES[k].forEach((n) => add(k + ":" + n, (kind ? "" : { monster: "Monstruo · ", spell: "Mágica · ", trap: "Trampa · " }[k]) + n)));
+  sel.value = was; if (sel.selectedIndex < 0) sel.value = "";
 }
-function drawResults() {
+/* Cuantos mazos del grupo usan cada carta. */
+function groupUse() {
+  const use = new Map();
+  decks.forEach((d) => new Set([].concat(d.cards.main, d.cards.extra, d.cards.side).map(nameOf)).forEach((n) => use.set(n, (use.get(n) || 0) + 1)));
+  return use;
+}
+function filtered() {
+  const r = rule(), ocg = deck.format === "ocg", today = new Date().toISOString().slice(0, 10);
+  const name = H.norm(val("bSearch")), text = val("fText").toLowerCase(), arch = val("fArch").toLowerCase();
+  const kind = $("#fKind").value, sub = $("#fSub").value.split(":"), race = $("#fRace").value, attr = $("#fAttr").value, level = $("#fLevel").value;
+  const range = (id) => (val(id) === "" || isNaN(val(id)) ? null : Number(val(id)));
+  const atkMin = range("fAtkMin"), atkMax = range("fAtkMax"), defMin = range("fDefMin"), defMax = range("fDefMax"), status = $("#fStatus").value;
+  const out = all.filter((x) => {
+    const date = ocg ? x.od : x.td;
+    if (!date || date > today) return false;                           // todavia no salio en esa region
+    if (r.mode === "genesys" && /Link|Pendulum/i.test(x.t)) return false;
+    if (name && !H.norm(x.n).includes(name)) return false;
+    if (text && !x.d.toLowerCase().includes(text)) return false;
+    if (arch && !x.ar.toLowerCase().includes(arch)) return false;
+    const k = kindOf(x.t);
+    if (kind && k !== kind) return false;
+    if (sub[1]) {
+      if (k !== sub[0]) return false;
+      if (k === "monster" ? !new RegExp("\\b" + sub[1] + "\\b", "i").test(x.t) : x.r !== sub[1]) return false;
+    }
+    if (race && !(k === "monster" && x.r === race)) return false;
+    if (attr && x.a !== attr) return false;
+    if (level !== "" && !(k === "monster" && (x.l === Number(level) || x.k === Number(level)))) return false;
+    if ((atkMin !== null || atkMax !== null) && !(k === "monster" && x.atk >= (atkMin ?? -1) && x.atk <= (atkMax ?? 1e9))) return false;
+    if ((defMin !== null || defMax !== null) && !(k === "monster" && x.def >= (defMin ?? -1) && x.def <= (defMax ?? 1e9))) return false;
+    if (status === "limited" && limitOf(x.i[0], r) === 3) return false;
+    if (status === "points" && !pointsOf(x.i[0], r)) return false;
+    if (status === "free" && (limitOf(x.i[0], r) < 3 || pointsOf(x.i[0], r))) return false;
+    return true;
+  });
+  const sort = $("#bSort").value, use = sort === "group" ? groupUse() : null;
+  const by = {
+    popular: (a, b) => b.vw - a.vw || b.v - a.v, views: (a, b) => b.v - a.v, name: (a, b) => a.n.localeCompare(b.n),
+    new: (a, b) => (b.td || "").localeCompare(a.td || ""), atk: (a, b) => (b.atk ?? -2) - (a.atk ?? -2), def: (a, b) => (b.def ?? -2) - (a.def ?? -2),
+    level: (a, b) => (b.l || b.k || 0) - (a.l || a.k || 0), points: (a, b) => pointsOf(b.i[0], r) - pointsOf(a.i[0], r),
+    group: (a, b) => (use.get(b.n) || 0) - (use.get(a.n) || 0) || b.vw - a.vw
+  }[sort];
+  return out.sort((a, b) => sortDir * by(a, b) || a.n.localeCompare(b.n));
+}
+function search() {
+  if (!all.length) return;
+  const found = filtered(), pages = Math.max(1, Math.ceil(found.length / PAGE));
+  page = Math.min(Math.max(0, page), pages - 1);
   hideTip();
-  const grid = $("#bResults"), r = rule(); grid.textContent = "";
-  results.forEach((id) => grid.appendChild(cardNode(id, () => add(id), badgeFor(id, r))));
-  if (!results.length) grid.appendChild(el("p", "note", "No hay cartas con esa búsqueda."));
-  $("#bPage").textContent = total ? "Página " + (page + 1) + " de " + Math.ceil(total / PAGE) + " · " + total + " cartas" : "";
-  $("#bPrev").disabled = page === 0; $("#bNext").disabled = (page + 1) * PAGE >= total;
+  const grid = $("#bResults"), r = rule(); grid.textContent = ""; grid.scrollTop = 0;
+  found.slice(page * PAGE, (page + 1) * PAGE).forEach((x) => grid.appendChild(cardNode(x.i[0], () => add(x.i[0]), badgeFor(x.i[0], r))));
+  if (!found.length) grid.appendChild(el("p", "note", "No hay cartas con esos filtros."));
+  pager(pages);
+  $("#bPage").textContent = found.length.toLocaleString("es-UY") + " cartas";
+  const active = ["fText", "fArch", "fKind", "fSub", "fRace", "fAttr", "fLevel", "fAtkMin", "fAtkMax", "fDefMin", "fDefMax", "fStatus"].filter((id) => val(id) !== "").length;
+  $("#fCount").textContent = active ? "(" + active + ")" : "";
 }
+function pager(pages) {
+  const box = $("#bPages"); box.textContent = "";
+  const add = (label, to, name, current) => {
+    const b = el("button", current ? "on" : "", label); b.type = "button";
+    if (name) b.setAttribute("aria-label", name);
+    if (current) b.setAttribute("aria-current", "page");
+    b.disabled = to < 0 || to >= pages || (name && to === page);
+    b.addEventListener("click", () => { page = to; search(); });
+    box.appendChild(b);
+  };
+  add("«", 0, "Primera página"); add("‹", page - 1, "Página anterior");
+  const from = Math.max(0, Math.min(page - 2, pages - 5));
+  for (let i = from; i < Math.min(pages, from + 5); i++) add(String(i + 1), i, null, i === page);
+  add("›", page + 1, "Página siguiente"); add("»", pages - 1, "Última página");
+}
+/* De donde salen los puntos de Genesys. */
+function pointsNote() {
+  const on = deck.format === "genesys";
+  $("#bPoints").hidden = !on;
+  if (!on) return;
+  const day = (t) => new Date(t).toLocaleDateString("es-UY", { day: "numeric", month: "short", year: "numeric" });
+  $("#bPointsText").textContent = points ? "Puntos: lista pegada el " + day(points.rules.date) + (H.profileName(points.owner) ? " por " + H.profileName(points.owner) : "") + "."
+    : allAt ? "Puntos: base YGOPRODeck del " + day(allAt) + ". Puede ir atrasada respecto de la lista oficial." : "";
+  $("#pReset").hidden = !(points && points.owner === H.me().id);
+}
+function parsePoints(text) {
+  const map = {};
+  text.split("\n").forEach((line) => {
+    const m = line.trim().match(/^(.+?)(?:\t+|\s*[=:|]\s*|\s+)(\d{1,3})$/);
+    if (m) map[H.norm(m[1].replace(/^\|/, "").trim())] = Number(m[2]);
+  });
+  return map;
+}
+async function savePoints() {
+  const map = parsePoints($("#pText").value), n = Object.keys(map).length, msg = $("#pStatus");
+  msg.className = "status err";
+  if (n < 100) { msg.textContent = "Encontré solo " + n + " cartas. Copiá la tabla completa (nombre y puntos en cada línea)."; return; }
+  const row = { name: "Genesys: puntos oficiales", rules: { mode: "genesys-data", date: new Date().toISOString(), cards: map } };
+  const mine = points && points.owner === H.me().id;
+  const r = await (mine ? sb.from("banlists").update(row).eq("id", points.id) : sb.from("banlists").insert(row));
+  if (r.error) { msg.textContent = "No se pudo guardar: " + r.error.message; return; }
+  msg.textContent = "Lista guardada: " + n + " cartas. La ven todos."; msg.className = "status ok";
+  $("#pText").value = "";
+  await refresh(); changed(); search();
+}
+
 function draw() {
   hideTip();
+  pointsNote();
   const r = rule(), box = $("#bDeck"); box.textContent = "";
   [["main", "Main"], ["extra", "Extra"], ["side", "Side"]].forEach((z) => {
     box.appendChild(el("h3", "dk-sec", z[1] + " · " + deck[z[0]].length));
-    const grid = el("div", "dk-cards zone");
+    const grid = el("div", "dk-cards zone " + z[0]);
     deck[z[0]].forEach((id, i) => grid.appendChild(cardNode(id, () => { deck[z[0]].splice(i, 1); changed(); }, badgeFor(id, r))));
     box.appendChild(grid);
   });
@@ -221,6 +370,8 @@ function draw() {
   const own = !deck.owner || deck.owner === H.me().id;
   $("#bSave").textContent = own ? "Guardar" : "Guardar una copia";
   $("#bDelete").disabled = !deck.id || !own;
+  $("#bDeckCount").textContent = H.me() ? "Mazos tuyos: " + decks.filter((d) => d.owner === H.me().id).length : "";
+  document.querySelectorAll("#bFormats button").forEach((b) => b.classList.toggle("on", b.dataset.f === deck.format));
 }
 function changed() {
   try { localStorage.setItem(DRAFT, JSON.stringify(deck)); } catch (e) {}
@@ -254,12 +405,16 @@ async function refresh() {
   const res = await Promise.all([sb.from("saved_decks").select("*").order("name", { ascending: true }).limit(300), sb.from("banlists").select("*").order("name", { ascending: true }).limit(100)]);
   const err = res[0].error || res[1].error;
   if (err) say("No se pueden leer los mazos guardados. Corré actualizar.sql en Supabase (" + err.message + ").", "err");
-  decks = res[0].data || []; lists = res[1].data || [];
+  decks = res[0].data || [];
+  const rows = res[1].data || [];
+  lists = rows.filter((l) => l.rules.mode !== "genesys-data");
+  points = rows.filter((l) => l.rules.mode === "genesys-data").sort((a, b) => (a.rules.date < b.rules.date ? 1 : -1))[0] || null;
   fillSelects();
 }
 async function show() {
-  try { await complete(); } catch (e) { say(e.message, "err"); }
-  draw(); drawResults();
+  draw();
+  try { await loadBase(); await complete(); } catch (e) { say(e.message, "err"); if (!all.length) message("No se pudo bajar la base de cartas. Tocá Actualizar cartas para probar de nuevo."); }
+  draw(); search();
 }
 
 /* ---------- guardar, importar y exportar ---------- */
@@ -275,7 +430,7 @@ async function save() {
 async function load(d) {
   deck = d ? Object.assign(empty(), { id: d.id, owner: d.owner, name: d.name, format: d.format }, JSON.parse(JSON.stringify(d.cards))) : empty();
   $("#bName").value = deck.name; page = 0; hand = [];
-  fillSelects(); changed(); await show(); search();
+  fillSelects(); changed(); await show();
 }
 async function omegaCode() {
   const main = deck.main.concat(deck.extra), ids = main.concat(deck.side);
@@ -288,6 +443,7 @@ async function omegaCode() {
 const ydk = () => ["#main", ...deck.main, "#extra", ...deck.extra, "!side", ...deck.side].join("\n") + "\n";
 async function importText(text) {
   const list = await H.parseDeck(text);
+  await loadBase();
   await byIds(Array.from(new Set([].concat(list.main, list.extra, list.side))).filter((id) => !cards.has(id)));
   const isExtra = (id) => cards.has(id) && cards.get(id).extra;
   deck.main = list.main.filter((id) => !isExtra(id)); deck.extra = list.extra.concat(list.main.filter(isExtra)); deck.side = list.side;
@@ -347,7 +503,7 @@ async function saveList(ev) {
   const r = await q.select("*").single();
   if (r.error) { $("#lStatus").textContent = "No se pudo guardar: " + r.error.message; return; }
   $("#listDlg").close(); deck.format = r.data.id;
-  await refresh(); changed(); await show(); search();
+  await refresh(); changed(); await show();
 }
 
 /* ---------- simulador de mano ---------- */
@@ -361,19 +517,47 @@ function drawHand(n) {
 
 export function initBuilder(helpers) {
   H = helpers; sb = H.sb; $ = H.$; el = H.el;
-  TYPES.forEach((t) => { const o = el("option", null, t[1]); o.value = t[0]; $("#bType").appendChild(o); });
+  Object.keys(RECENT).forEach((n) => recent.set(H.norm(n), RECENT[n]));
   try { const d = JSON.parse(localStorage.getItem(DRAFT)); if (d && d.main) deck = Object.assign(empty(), d); } catch (e) {}
   $("#bName").value = deck.name;
+  const opts = (id, list) => list.forEach(([v, label]) => { const o = el("option", null, label); o.value = v; $("#" + id).appendChild(o); });
+  opts("fRace", [["", "Todos"]].concat(RACES.map((x) => [x, x])));
+  opts("fAttr", [["", "Todos"]].concat(["DARK", "LIGHT", "EARTH", "WATER", "FIRE", "WIND", "DIVINE"].map((x) => [x, x])));
+  opts("fLevel", [["", "Todos"]].concat(Array.from({ length: 14 }, (x, i) => [String(i), String(i)])));
+  subtypeOptions();
   let wait = null;
   const again = () => { page = 0; search(); };
-  $("#bSearch").addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(again, 400); });
-  $("#bType").addEventListener("change", again); $("#bSort").addEventListener("change", again);
-  $("#bPrev").addEventListener("click", () => { page--; search(); });
-  $("#bNext").addEventListener("click", () => { page++; search(); });
+  const later = () => { clearTimeout(wait); wait = setTimeout(again, 250); };
+  ["bSearch", "fText", "fArch", "fAtkMin", "fAtkMax", "fDefMin", "fDefMax"].forEach((id) => $("#" + id).addEventListener("input", later));
+  ["fSub", "fRace", "fAttr", "fLevel", "fStatus", "bSort"].forEach((id) => $("#" + id).addEventListener("change", again));
+  $("#fKind").addEventListener("change", () => { subtypeOptions(); again(); });
+  $("#fClear").addEventListener("click", () => { ["fText", "fArch", "fKind", "fSub", "fRace", "fAttr", "fLevel", "fAtkMin", "fAtkMax", "fDefMin", "fDefMax", "fStatus", "bSearch"].forEach((id) => { $("#" + id).value = ""; }); subtypeOptions(); again(); });
+  $("#bDir").addEventListener("click", () => { sortDir = -sortDir; $("#bDir").textContent = sortDir === 1 ? "↓" : "↑"; again(); });
+  document.querySelectorAll("#bFormats button").forEach((b) => b.addEventListener("click", () => { $("#bFormat").value = b.dataset.f; $("#bFormat").dispatchEvent(new Event("change")); }));
+  ["build", "hand"].forEach((t) => $("#bTab-" + t).addEventListener("click", () => {
+    ["build", "hand"].forEach((x) => { $("#bTab-" + x).classList.toggle("on", x === t); $("#bPane-" + x).hidden = x !== t; });
+    hideTip(); if (t === "hand" && !hand.length) drawHand(5);
+  }));
+  $("#bSortDeck").addEventListener("click", () => {
+    const order = (id) => (cards.has(id) ? { monster: 1, spell: 2, trap: 3 }[kindOf(cards.get(id).type)] : 4);
+    ["main", "extra", "side"].forEach((z) => deck[z].sort((a, b) => order(a) - order(b) || nameOf(a).localeCompare(nameOf(b))));
+    changed();
+  });
+  $("#bRefresh").addEventListener("click", async () => {
+    message("Bajando la base de cartas…");
+    try { await loadBase(true); say("Base de cartas actualizada.", "ok"); } catch (e) { say(e.message, "err"); }
+    changed(); search();
+  });
+  $("#pSave").addEventListener("click", savePoints);
+  $("#pReset").addEventListener("click", async () => {
+    const r = await sb.from("banlists").delete().eq("id", points.id);
+    if (r.error) return say("No se pudo quitar la lista: " + r.error.message, "err");
+    await refresh(); changed(); search();
+  });
   ["main", "side"].forEach((t) => $("#bTo-" + t).addEventListener("click", () => {
     target = t; $("#bTo-main").classList.toggle("on", t === "main"); $("#bTo-side").classList.toggle("on", t === "side");
   }));
-  $("#bFormat").addEventListener("change", async (e) => { deck.format = e.target.value; fillSelects(); changed(); await show(); again(); });
+  $("#bFormat").addEventListener("change", async (e) => { deck.format = e.target.value; page = 0; fillSelects(); changed(); await show(); });
   $("#bSaved").addEventListener("change", (e) => load(decks.find((d) => d.id === e.target.value)));
   $("#bName").addEventListener("input", (e) => { deck.name = e.target.value; try { localStorage.setItem(DRAFT, JSON.stringify(deck)); } catch (x) {} });
   $("#bNew").addEventListener("click", () => load(null));
@@ -407,7 +591,7 @@ export function initBuilder(helpers) {
     if ($("#lDelete").textContent !== "¿Seguro? Tocá de nuevo") { $("#lDelete").textContent = "¿Seguro? Tocá de nuevo"; setTimeout(() => { $("#lDelete").textContent = "Borrar lista"; }, 4000); return; }
     const r = await sb.from("banlists").delete().eq("id", editing.id);
     if (r.error) { $("#lStatus").textContent = r.error.message; return; }
-    $("#listDlg").close(); deck.format = "tcg"; await refresh(); changed(); await show(); search();
+    $("#listDlg").close(); deck.format = "tcg"; await refresh(); changed(); await show();
   });
   window.addEventListener("scroll", hideTip, { passive: true });
   document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", hideTip));
@@ -418,10 +602,8 @@ export function initBuilder(helpers) {
     async open() {
       await refresh();
       await show();
-      if (!started) { started = true; search(); }
     },
     async edit(d) {
-      started = true;
       await refresh();
       await load(d);
       say(d.owner === H.me().id ? "Editando tu mazo." : "Es una copia: al guardar queda como tuyo.", "ok");

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
 <div class="topbar">
@@ -144,17 +144,17 @@
     </section>
 
     <section class="view" id="view-builder" hidden>
-      <h2 class="big">Deck builder</h2>
-      <div class="bar row2">
+      <div class="dbtop">
         <label class="f" for="bSaved">Mazos guardados<select id="bSaved"></select></label>
         <label class="f" for="bName">Nombre<input type="text" id="bName" maxlength="40"></label>
       </div>
-      <div class="bar actions">
+      <div class="dbbtns">
         <button type="button" class="solid" id="bSave">Guardar</button>
         <button type="button" id="bNew">Nuevo</button>
         <button type="button" id="bCopy">Copiar código Omega</button>
         <button type="button" id="bDownload">Descargar .ydk</button>
         <button type="button" id="bDelete">Borrar</button>
+        <span class="dbcount" id="bDeckCount"></span>
       </div>
       <details class="bar" id="bImportBox"><summary>Importar un mazo</summary>
         <label class="f" for="bFile">Archivo .ydk<input type="file" id="bFile" accept=".ydk,.txt"></label>
@@ -162,28 +162,57 @@
         <button type="button" id="bImport">Importar</button>
       </details>
       <p class="status" id="bStatus" role="status"></p>
-      <div class="builder">
-        <div class="panel">
-          <label class="f" for="bFormat">Formato / lista<select id="bFormat"></select></label>
-          <div class="actions" style="margin:8px 0"><button type="button" class="small" id="bNewList">Nueva lista</button><button type="button" class="small" id="bEditList" hidden>Editar lista</button></div>
+      <div class="dbtabs"><button type="button" id="bTab-build" class="on">Armar</button><button type="button" id="bTab-hand">Probar mano</button></div>
+
+      <div id="bPane-build" class="builder">
+        <div class="dbleft">
           <div class="seg2"><input type="text" id="bSearch" placeholder="Buscar cartas (en inglés)…" aria-label="Buscar cartas">
             <button type="button" id="bTo-main" class="on">Main</button><button type="button" id="bTo-side">Side</button></div>
-          <div class="row2" style="margin:8px 0">
-            <select id="bType" aria-label="Tipo de carta"></select>
-            <select id="bSort" aria-label="Orden"><option value="name">Por nombre</option><option value="new">Más nuevas</option><option value="atk">Por ATK</option><option value="level">Por nivel</option></select>
+          <div class="dbformats" id="bFormats"><button type="button" data-f="tcg">TCG</button><button type="button" data-f="ocg">OCG</button><button type="button" data-f="genesys">Genesys</button><button type="button" data-f="trinity">Trinity</button></div>
+          <div class="dblists"><select id="bFormat" aria-label="Formato o lista"></select><button type="button" class="small" id="bNewList">Nueva lista</button><button type="button" class="small" id="bEditList" hidden>Editar</button></div>
+          <div id="bPoints" hidden>
+            <p class="note" id="bPointsText"></p>
+            <details class="bar"><summary>Actualizar la lista de puntos</summary>
+              <p class="note">Abrí la <a href="https://www.yugioh-card.com/en/genesys/" target="_blank" rel="noopener">página oficial de Genesys</a>, seleccioná toda la tabla de cartas y puntos, copiala y pegala acá.</p>
+              <textarea id="pText" rows="4" aria-label="Tabla de puntos"></textarea>
+              <div class="actions"><button type="button" class="small solid" id="pSave">Guardar puntos</button><button type="button" class="small" id="pReset" hidden>Volver a la base</button></div>
+              <p class="status" id="pStatus" role="status"></p>
+            </details>
+          </div>
+          <details class="dbfilters"><summary>Filtrar por… <span id="fCount"></span></summary>
+            <div class="fgrid">
+              <label class="f wide" for="fText">Texto del efecto<input type="text" id="fText" placeholder="Ej: special summon"></label>
+              <label class="f wide" for="fArch">Arquetipo<input type="text" id="fArch" list="fArchList" placeholder="Ej: Blue-Eyes"></label><datalist id="fArchList"></datalist>
+              <label class="f" for="fKind">Tipo<select id="fKind"><option value="">Todos</option><option value="monster">Monstruo</option><option value="spell">Mágica</option><option value="trap">Trampa</option></select></label>
+              <label class="f" for="fSub">Subtipo<select id="fSub"></select></label>
+              <label class="f" for="fRace">Raza<select id="fRace"></select></label>
+              <label class="f" for="fAttr">Atributo<select id="fAttr"></select></label>
+              <label class="f" for="fLevel">Nivel / Rango / Link<select id="fLevel"></select></label>
+              <label class="f" for="fStatus">Lista<select id="fStatus"><option value="">Todas</option><option value="limited">Limitadas o prohibidas</option><option value="points">Con puntos</option><option value="free">Sin restricción</option></select></label>
+              <div class="f"><span>ATK</span><div class="pair"><input type="text" inputmode="numeric" id="fAtkMin" placeholder="mín" aria-label="ATK mín"><input type="text" inputmode="numeric" id="fAtkMax" placeholder="máx" aria-label="ATK máx"></div></div>
+              <div class="f"><span>DEF</span><div class="pair"><input type="text" inputmode="numeric" id="fDefMin" placeholder="mín" aria-label="DEF mín"><input type="text" inputmode="numeric" id="fDefMax" placeholder="máx" aria-label="DEF máx"></div></div>
+            </div>
+            <button type="button" class="small" id="fClear">Quitar filtros</button>
+          </details>
+          <div class="dbsort">
+            <select id="bSort" aria-label="Orden"><option value="popular">Popularidad (semana)</option><option value="views">Populares de siempre</option><option value="group">Más usadas por ustedes</option><option value="name">Nombre</option><option value="new">Más nuevas</option><option value="atk">ATK</option><option value="def">DEF</option><option value="level">Nivel</option><option value="points">Puntos</option></select>
+            <button type="button" id="bDir" aria-label="Invertir el orden">↓</button>
           </div>
           <div class="dk-cards results" id="bResults"></div>
-          <div class="actions"><button type="button" class="small" id="bPrev">‹ Anterior</button><button type="button" class="small" id="bNext">Siguiente ›</button><span class="note" id="bPage"></span></div>
+          <div class="pager" id="bPages"></div>
+          <div class="dbfoot"><span class="note" id="bPage"></span><button type="button" class="small" id="bRefresh">Actualizar cartas</button></div>
           <p class="note cardinfo" id="bInfo"></p>
         </div>
-        <div class="panel">
-          <p class="count" id="bCount"></p>
+        <div class="dbright">
+          <div class="dbhead"><button type="button" class="small" id="bSortDeck">Ordenar</button><p class="count" id="bCount"></p></div>
           <ul class="problems" id="bProblems"></ul>
-          <div id="bDeck"></div>
-          <h3 class="dk-sec">Probar mano</h3>
-          <div class="actions" style="margin-bottom:8px"><button type="button" class="small" id="bHandNew">Robar 5</button><button type="button" class="small" id="bHandOne">Robar 1 más</button></div>
-          <div class="dk-cards" id="bHand"></div>
+          <div class="deckmat" id="bDeck"></div>
         </div>
+      </div>
+
+      <div id="bPane-hand" class="panel" hidden>
+        <div class="actions" style="margin-bottom:10px"><button type="button" class="small" id="bHandNew">Robar 5</button><button type="button" class="small" id="bHandOne">Robar 1 más</button></div>
+        <div class="dk-cards hand" id="bHand"></div>
       </div>
     </section>
 
@@ -353,6 +382,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=24"></script>
+<script type="module" src="app.js?v=25"></script>
 </body>
 </html>
