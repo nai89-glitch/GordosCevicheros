@@ -25,7 +25,11 @@ function safeImg(url) { return typeof url === "string" && url.indexOf("https://"
 
 let session = null, me = null;
 let profiles = [], duels = [], voided = [], rooms = [], votes = [], uploaded = [];
-let view = "general", profileIdent = null, armed = null, armTimer = null, prefilled = false;
+/* La seccion y el perfil que se estaban mirando se recuerdan en este navegador, para volver ahi al recargar. */
+const remember = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const recall = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+let view = recall("gc-vista") || "general", profileIdent = recall("gc-perfil"), armed = null, armTimer = null, prefilled = false, reopened = false;
+if (!document.getElementById("view-" + view)) view = "general";
 
 function banner(msg) { const b = $("#banner"); b.textContent = msg || ""; b.hidden = !msg; }
 function setStatus(msg, kind) { const s = $("#status"); s.textContent = msg || ""; s.className = "status" + (kind ? " " + kind : ""); }
@@ -1602,6 +1606,7 @@ $("#duelForm").addEventListener("submit", async (ev) => {
 /* ---------- navegación y sesión ---------- */
 function show(v) {
   view = v;
+  remember("gc-vista", v);
   document.querySelectorAll(".view").forEach((s) => { s.hidden = s.id !== "view-" + v; });
   document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.view === v ? "page" : "false"));
 }
@@ -1611,12 +1616,20 @@ const logros = sb ? initLogros({ sb: sb, $: $, el: el, clean: clean, key: key, n
 const builder = sb ? initBuilder({ sb: sb, $: $, el: el, norm: norm, clean: clean, cardImage: cardImage, parseDeck: parseDeck, profileName: profileName, me: () => me }) : null;
 document.querySelector("nav button[data-view=builder]").addEventListener("click", () => { if (builder) builder.open(); });
 document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => { document.querySelector("nav button[data-view=" + b.dataset.go + "]").click(); window.scrollTo(0, 0); }));
-$("#profileSel").addEventListener("change", (e) => { profileIdent = e.target.value; renderAll(); });
+$("#profileSel").addEventListener("change", (e) => { profileIdent = e.target.value; remember("gc-perfil", profileIdent); renderAll(); });
 
 function applySession(s) {
   session = s; me = s ? s.user : null;
   $("#login").hidden = !!s; $("#app").hidden = !s; $("#userbox").hidden = !s; $("#menu").hidden = !s;
-  if (s) { show(view); load().then(showMyHeader); } else { profiles = []; duels = []; voided = []; rooms = []; votes = []; prefilled = false; }
+  if (s) {
+    show(view);
+    load().then(() => {
+      showMyHeader();
+      // El deck builder carga sus cartas recien al abrirlo.
+      if (!reopened && view === "builder" && builder) builder.open();
+      reopened = true;
+    });
+  } else { profiles = []; duels = []; voided = []; rooms = []; votes = []; prefilled = false; }
 }
 function showMyHeader() {
   if (!me) return;
