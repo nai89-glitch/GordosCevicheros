@@ -2,6 +2,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { initBuilder } from "./builder.js?v=17";
 import { initTorneos } from "./torneos.js?v=2";
 import { initLogros } from "./logros.js?v=1";
+import { initTiers } from "./tiers.js?v=1";
 
 /* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
 const SUPABASE_URL = "https://oskbyasvqhqvcktnuboa.supabase.co";        // Supabase > Project Settings > API > Project URL
@@ -156,7 +157,7 @@ function paintArt(box, d) {
   if (url) { const i = el("img"); i.src = url; i.alt = "Carta de " + name; box.appendChild(i); }
   else box.textContent = clean(name).slice(0, 2).toUpperCase();
 }
-function repaint() { renderPie(compute()); }
+function repaint() { renderPie(compute()); if (tiers) tiers.render(); }
 function loadArt(d) {
   const name = d.name, id = artKey(d);
   if (art.has(id) || artBusy.has(id)) return;
@@ -1462,7 +1463,7 @@ function updateLists(st) {
 
 function renderAll() {
   const st = compute();
-  redrawRooms(); renderGeneral(st); renderHistory(); renderProfile(st); logros.render(st.people, profileIdent); renderUploaded(); renderDecks(st); updateLists(st);
+  redrawRooms(); renderGeneral(st); renderHistory(); renderProfile(st); logros.render(st.people, profileIdent); renderUploaded(); renderDecks(st); updateLists(st); tiers.render();
   if (me && !prefilled && !$("#a1").value) {
     const n = profileName(me.id); if (n) { $("#a1").value = n; $("#a1").dataset.uid = me.id; prefilled = true; syncLabels(); }
   }
@@ -1487,7 +1488,8 @@ async function load() {
     sb.from("deck_votes").select("*"),
     sb.from("saved_decks").select("*").order("created_at", { ascending: false }).limit(500),
     torneos.load(),
-    logros.load()
+    logros.load(),
+    tiers.load()
   ]);
   const err = res[0].error || res[1].error || res[2].error;
   if (err) { banner("No se pudieron leer los datos: " + err.message + ". Revisá que corriste el archivo setup.sql."); return; }
@@ -1762,6 +1764,9 @@ function show(v) {
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
 const torneos = sb ? initTorneos({ sb: sb, $: $, el: el, clean: clean, key: key, me: () => me, profiles: () => profiles, profileName: profileName, faceOf: faceOf, roomCard: roomCard, combo: combo, banner: banner, reload: load }) : null;
+const tiers = sb ? initTiers({ sb: sb, $: $, el: el, clean: clean, key: key, profileName: profileName, banner: banner, reload: load, paintArt: paintArt, loadArt: loadArt,
+  decksFor: (fk) => deckStats(compute(), fk),
+  formats: () => { const f = new Map(); duels.forEach((d) => f.set(key(d.format || "sin formato"), clean(d.format) || "Sin formato")); return f; } }) : null;
 const logros = sb ? initLogros({ sb: sb, $: $, el: el, clean: clean, key: key, norm: norm, me: () => me, profiles: () => profiles, duels: () => duels, cups: () => torneos.results(), banner: banner, reload: load }) : null;
 const builder = sb ? initBuilder({ sb: sb, $: $, el: el, norm: norm, clean: clean, cardImage: cardImage, parseDeck: parseDeck, profileName: profileName, me: () => me }) : null;
 document.querySelector("nav button[data-view=builder]").addEventListener("click", () => { if (builder) builder.open(); });

@@ -449,3 +449,21 @@ input[type=number] { width: 100%; min-width: 0; font: inherit; color: var(--fg);
 
 .dbl { display: flex; gap: 6px; }
 .dbl select { width: auto; padding: 3px 6px; font-size: .85rem; }
+
+/* ---------- tier list ---------- */
+.tier-bar { display: grid; gap: 8px; margin-bottom: 12px; }
+.tier-bar select { max-width: 320px; }
+.tier-row { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 0; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface-2); }
+.tier-label { display: grid; place-items: center; text-align: center; color: #0a1626; font-family: var(--font-display); font-weight: 800; font-size: 1.1rem; padding: 6px; }
+.tier-body { display: grid; gap: 8px; padding: 8px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); min-height: 64px; align-items: start; }
+.tier-body.over { outline: 2px dashed var(--accent-text); outline-offset: -4px; }
+.tier-card { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: grab; min-width: 0; }
+.tier-card .art { width: 52px; height: 52px; }
+.tinfo { min-width: 0; display: grid; gap: 2px; flex: 1; }
+.tinfo b { font-family: var(--font-display); text-transform: uppercase; letter-spacing: .03em; overflow-wrap: anywhere; line-height: 1.15; }
+.tinfo span { font-size: .75rem; color: var(--muted); }
+.tinfo .tedit { color: #f0c15a; }
+.tinfo select { padding: 3px 6px; font-size: .8rem; margin-top: 4px; }
+.tier-log { margin: 8px 0 0; padding-left: 18px; font-size: .85rem; color: var(--muted); display: grid; gap: 3px; }
+@media (max-width: 560px) { .tier-row { grid-template-columns: 54px minmax(0, 1fr); } .tier-label { font-size: .8rem; } }
+nav button { padding-left: 8px; padding-right: 8px; }

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=29">
 </head>
 <body>
 <div class="topbar">
@@ -15,6 +15,7 @@
       <button type="button" data-view="general">General</button>
       <button type="button" data-view="new">Nuevo duelo</button>
       <button type="button" data-view="cup">Torneos</button>
+      <button type="button" data-view="tiers">Tier list</button>
       <button type="button" data-view="builder">Deck builder</button>
       <button type="button" data-view="history">Historial</button>
       <button type="button" data-view="profile">Perfil</button>
@@ -45,6 +46,7 @@
         <button type="button" class="hero" data-go="builder"><em>DECK</em><span><b>Deck builder</b><small>Armá y guardá tus mazos</small></span></button>
         <div class="side-links">
           <button type="button" data-go="cup">Torneos</button>
+          <button type="button" data-go="tiers">Tier list</button>
           <button type="button" data-go="history">Historial</button>
           <button type="button" data-go="profile">Perfiles</button>
           <button type="button" data-go="decks">Votar mazos</button>
@@ -125,6 +127,10 @@
         </form>
         <datalist id="formatsList"></datalist>
       </div>
+    </section>
+
+    <section class="view" id="view-tiers" hidden>
+      <div class="panel"><h2>Tier list</h2><div id="t-tiers"></div></div>
     </section>
 
     <section class="view" id="view-cup" hidden>
@@ -381,6 +387,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=28"></script>
+<script type="module" src="app.js?v=29"></script>
 </body>
 </html>
