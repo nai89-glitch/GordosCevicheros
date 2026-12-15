@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 <div class="topbar">
@@ -198,6 +198,29 @@
         <div id="p-head" style="margin-top:12px"></div>
         <div id="p-tiles"></div>
       </div>
+      <div class="panel">
+        <div class="head-row"><h2>Logros</h2><span class="note" id="p-badgeCount"></span></div>
+        <details id="acBox" class="bar"><summary>Inventar un logro</summary>
+          <form id="acForm" autocomplete="off">
+            <div class="acgrid">
+              <label class="f" for="acName">Nombre<input type="text" id="acName" maxlength="40" placeholder="Ej: Ken referencia"></label>
+              <label class="f" for="acIcon">Ícono<select id="acIcon"><option>🏅</option><option>🤡</option><option>💀</option><option>😭</option><option>🔥</option><option>👑</option><option>🐐</option><option>🐢</option><option>🥊</option><option>🍀</option><option>🐟</option><option>🧠</option></select></label>
+              <label class="f" for="acMetric">Qué hay que hacer<select id="acMetric">
+                <option value="played">Jugar duelos</option><option value="won">Ganar duelos</option><option value="lost">Perder duelos</option><option value="draw">Empatar</option><option value="timeout">Perder por tiempo</option><option value="streakw">Ganar seguidos</option><option value="streakl">Perder seguidos</option><option value="cups">Ganar torneos</option><option value="lasts">Salir último en una liga</option>
+              </select></label>
+              <label class="f" for="acGoal">Cuántas veces<input type="number" id="acGoal" min="1" max="10000" value="100"></label>
+              <label class="f" for="acScope" id="acScopeBox">Condición<select id="acScope">
+                <option value="all">En cualquier duelo</option><option value="with">Con alguien en mi equipo</option><option value="against">Contra alguien</option><option value="deck">Usando un mazo</option><option value="cup">Solo en torneos</option>
+              </select></label>
+              <label class="f" for="acWho" id="acWhoBox" hidden>Quién<select id="acWho"></select></label>
+              <div class="f" id="acDeckBox" hidden><label for="acDeck">Mazo</label><div class="combo"><input type="text" id="acDeck" maxlength="40" placeholder="Buscar mazo"></div></div>
+            </div>
+            <div class="actions"><button type="submit" class="solid">Crear logro</button></div>
+          </form>
+        </details>
+        <p class="status" id="acStatus" role="status"></p>
+        <div id="p-badges"></div>
+      </div>
       <div class="panel" id="p-savedPanel">
         <h2>Mazos subidos</h2>
         <details id="upBox" class="bar" hidden><summary>Subir un mazo</summary>
@@ -227,6 +250,22 @@
     </section>
   </main>
 </div>
+
+<dialog id="mdDlg" aria-labelledby="mdTitle">
+  <div class="dk-head"><h2 id="mdTitle">Mazo</h2><button class="small" type="button" id="mdClose">Cerrar</button></div>
+  <div class="tools" id="mdActions"></div>
+  <p class="status" id="mdStatus" role="status"></p>
+  <div id="mdEdit" hidden>
+    <label class="f" for="mdName">Nombre del mazo<input type="text" id="mdName" maxlength="40"></label>
+    <details class="bar"><summary>Agregar cartas</summary>
+      <div class="md-find"><input type="text" id="mdSearch" placeholder="Nombre de la carta en inglés" aria-label="Nombre de la carta"><button type="button" class="small" id="mdFind">Buscar</button></div>
+      <label class="md-side"><input type="checkbox" id="mdToSide"> Agregar al Side</label>
+      <div class="dk-cards" id="mdFound"></div>
+    </details>
+  </div>
+  <div id="mdCards"></div>
+  <div id="mdSel" hidden></div>
+</dialog>
 
 <dialog id="deckDlg" aria-labelledby="dkTitle">
   <div class="dk-head"><h2 id="dkTitle">Mazo</h2><button class="small" type="button" id="dkClose">Cerrar</button></div>
@@ -299,6 +338,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=19"></script>
+<script type="module" src="app.js?v=21"></script>
 </body>
 </html>

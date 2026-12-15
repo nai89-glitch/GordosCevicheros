@@ -131,20 +131,29 @@ export function initTorneos(ctx) {
   }
 
   /* ---------- dibujo ---------- */
+  function fighter(e, id) {
+    const f = el("div", "fighter");
+    f.appendChild(e ? ctx.faceOf(e.user_id, nameOf(e)) : el("span", "face", "?"));
+    f.appendChild(el("b", null, id === undefined ? "Por definir" : nameOf(e)));
+    return f;
+  }
   function matchBox(t, m, byId) {
     const box = el("div", "match-box");
-    if (m.bye) { box.classList.add("bye"); box.appendChild(el("b", null, nameOf(byId.get(m.winner)))); box.appendChild(el("span", "note", "Pasa directo")); return box; }
+    if (m.bye) { box.classList.add("bye"); box.appendChild(fighter(byId.get(m.winner), m.winner)); box.appendChild(el("span", "note", "Pasa directo")); return box; }
     const g = m.key ? lookup(t, m.key, t.mode === "league") : null;
-    [["a", m.a], ["b", m.b]].forEach(([side, id]) => {
-      const line = el("div", "mline" + (g && g.winner === side ? " won" : g && g.winner !== "draw" ? " lost" : ""));
-      line.appendChild(el("b", null, id === undefined ? "Por definir" : nameOf(byId.get(id))));
+    const duo = el("div", "duo");
+    [["a", m.a], ["b", m.b]].forEach(([side, id], i) => {
+      if (i) duo.appendChild(el("span", "vsmark", "VS"));
+      const f = fighter(id === undefined ? null : byId.get(id), id);
       if (g) {
+        if (g.winner !== "draw") f.classList.add(g.winner === side ? "won" : "lost");
+        f.appendChild(el("span", "res", g.winner === "draw" ? "Empate" : g.winner === side ? "Ganó" : "Perdió"));
         const p = (g.duel_players || []).find((x) => x.side === side);
-        if (p && p.timeout) line.appendChild(el("span", "timeout", "⏱ Sin tiempo"));
-        line.appendChild(el("span", "res", g.winner === "draw" ? "Empate" : g.winner === side ? "Ganó" : "Perdió"));
+        if (p && p.timeout) f.appendChild(el("span", "timeout", "⏱ Sin tiempo"));
       }
-      box.appendChild(line);
+      duo.appendChild(f);
     });
+    box.appendChild(duo);
     if (!g && m.key) {
       if (playing(t, m.key)) box.appendChild(el("span", "tag", "En curso"));
       else {
@@ -155,11 +164,33 @@ export function initTorneos(ctx) {
     return box;
   }
 
+  function champion(e) {
+    const p = el("div", "champion");
+    p.appendChild(ctx.faceOf(e.user_id, nameOf(e)));
+    p.appendChild(el("span", null, "🏆 Campeón: " + nameOf(e)));
+    return p;
+  }
+
+  /* Campeon y ultimo de cada torneo terminado, para los logros. */
+  function results() {
+    const ident = (e) => (e ? (e.user_id ? "u:" + e.user_id : "n:" + key(e.name)) : null);
+    return list.filter(finishedTournament).map((t) => {
+      const byId = new Map(entriesOf(t).map((e) => [e.id, e]));
+      if (t.mode === "bracket") return { champion: ident(byId.get(bracket(t).champion)), last: null };
+      const rows = standings(t, schedule(t.seeds)).rows;
+      const alone = (r) => rows.filter((x) => x.pts === r.pts && x.g === r.g && x.h === r.h).length === 1;
+      const top = rows[0], end = rows[rows.length - 1];
+      return { champion: alone(top) ? ident(byId.get(top.id)) : null, last: alone(end) ? ident(byId.get(end.id)) : null };
+    });
+  }
+
   function signup(t, box) {
     const me = ctx.me(), mine = me && t.created_by === me.id, all = entriesOf(t);
     const chips = el("div", "chips");
     all.forEach((e) => {
-      const chip = el("span", "chip", nameOf(e));
+      const chip = el("span", "chip");
+      chip.appendChild(ctx.faceOf(e.user_id, nameOf(e)));
+      chip.appendChild(el("span", null, nameOf(e)));
       if (mine || (me && e.user_id === me.id)) {
         const x = button("✕", "x", async () => done(await sb.from("tournament_entries").delete().eq("id", e.id), "sacar al jugador"));
         x.setAttribute("aria-label", "Sacar a " + nameOf(e)); chip.appendChild(x);
@@ -210,14 +241,14 @@ export function initTorneos(ctx) {
       const rounds = schedule(t.seeds), st = standings(t, rounds), total = rounds.reduce((n, r) => n + r.matches.length, 0);
       if (total && st.played === total) {
         const top = st.rows[0], same = st.rows.filter((r) => r.pts === top.pts && r.g === top.g && r.h === top.h);
-        box.appendChild(el("p", "champion", same.length > 1 ? "Empate en la punta: " + same.map((r) => nameOf(byId.get(r.id))).join(" y ") : "🏆 Campeón: " + nameOf(byId.get(top.id))));
+        box.appendChild(same.length > 1 ? el("p", "champion", "Empate en la punta: " + same.map((r) => nameOf(byId.get(r.id))).join(" y ")) : champion(byId.get(top.id)));
       } else box.appendChild(el("p", "note", "Jugados " + st.played + " de " + total + " duelos. Ganar da 3 puntos y empatar 1."));
       const wrap = el("div", "scroll-x"), tb = el("table"), head = el("tr");
       ["Jugador", "PJ", "G", "E", "P", "Pts"].forEach((h) => head.appendChild(el("th", null, h)));
       tb.appendChild(head);
       st.rows.forEach((r, i) => {
         const tr = el("tr", i === 0 && st.played ? "first" : "");
-        const c = el("td", "name"); c.appendChild(el("span", "pos", String(i + 1))); c.appendChild(document.createTextNode(nameOf(byId.get(r.id)))); tr.appendChild(c);
+        const c = el("td", "name"); c.appendChild(el("span", "pos", String(i + 1))); const who = byId.get(r.id); if (who) c.appendChild(ctx.faceOf(who.user_id, nameOf(who))); c.appendChild(document.createTextNode(nameOf(who))); tr.appendChild(c);
         [r.pj, r.g, r.e, r.p, r.pts].forEach((v) => tr.appendChild(el("td", null, String(v))));
         tb.appendChild(tr);
       });
@@ -232,7 +263,7 @@ export function initTorneos(ctx) {
       box.appendChild(grid);
     } else {
       const b = bracket(t);
-      if (b.champion != null) box.appendChild(el("p", "champion", "🏆 Campeón: " + nameOf(byId.get(b.champion))));
+      if (b.champion != null) box.appendChild(champion(byId.get(b.champion)));
       const row = el("div", "bracket");
       b.rounds.forEach((r) => {
         const col = el("div", "round"); col.appendChild(el("h3", null, r.title));
@@ -292,5 +323,5 @@ export function initTorneos(ctx) {
     await done(r, "crear el torneo");
   });
 
-  return { load: load, render: render, name: tName };
+  return { load: load, render: render, name: tName, results: results };
 }

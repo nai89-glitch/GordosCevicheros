@@ -1,6 +1,7 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
 import { initBuilder } from "./builder.js?v=14";
-import { initTorneos } from "./torneos.js?v=1";
+import { initTorneos } from "./torneos.js?v=2";
+import { initLogros } from "./logros.js?v=1";
 
 /* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
 const SUPABASE_URL = "https://oskbyasvqhqvcktnuboa.supabase.co";        // Supabase > Project Settings > API > Project URL
@@ -430,6 +431,14 @@ function sideNames(d, side) {
 }
 function profileName(id) { const p = profiles.find((x) => x.id === id); return p ? p.name : ""; }
 
+/* Foto en circulo; sin foto (o invitado) va la inicial. */
+function faceOf(userId, name) {
+  const face = el("span", "face", (Array.from(name || "?")[0] || "?").toUpperCase());
+  const prof = userId ? profiles.find((x) => x.id === userId) : null;
+  const url = safeImg(prof && prof.avatar_url);
+  if (url) { const img = el("img"); img.src = url; img.alt = ""; img.onerror = () => img.remove(); face.appendChild(img); }
+  return face;
+}
 /* Un lado del duelo: VICTORY / DEFEAT y sus jugadores. Los registrados llevan foto; los invitados solo el nombre. */
 function sideCard(d, side) {
   const result = d.winner === "void" ? "void" : d.winner === "draw" ? "draw" : d.winner === side ? "win" : "loss";
@@ -440,10 +449,7 @@ function sideCard(d, side) {
     const name = (prof && prof.name) || p.player_name;
     const row = el("div", "player");
     if (p.user_id) {
-      const face = el("span", "face", Array.from(name)[0].toUpperCase());
-      const url = safeImg(prof && prof.avatar_url);
-      if (url) { const img = el("img"); img.src = url; img.alt = ""; img.onerror = () => img.remove(); face.appendChild(img); }
-      row.appendChild(face);
+      row.appendChild(faceOf(p.user_id, name));
     }
     const who = el("div", "who");
     who.appendChild(el("b", null, name));
@@ -543,7 +549,7 @@ async function fetchCards(ids) {
   }
   if (!r.ok) return;
   ((await r.json()).data || []).forEach((c) => {
-    (c.card_images || []).forEach((im) => { cardInfo[im.id] = { name: c.name, extra: /Fusion|Synchro|XYZ|Link/i.test(c.type) }; });
+    (c.card_images || []).forEach((im) => { cardInfo[im.id] = { name: c.name, extra: /Fusion|Synchro|XYZ|Link/i.test(c.type), kind: /Spell/i.test(c.type) ? 2 : /Trap/i.test(c.type) ? 3 : 1 }; });
   });
 }
 /* Cada carta se baja una sola vez y queda guardada en el bucket "cartas". */
@@ -559,7 +565,7 @@ async function cardImage(id) {
   return url;
 }
 
-let dkPlayer = null, dkDraw = 0, dkDecks = [], dkPick = null;   // dkPick: se esta eligiendo la portada
+let dkPlayer = null, dkDraw = 0, dkDecks = [];
 async function fillSavedDecks() {
   const sel = $("#dkSaved"); sel.textContent = "";
   const first = el("option", null, "—"); first.value = ""; sel.appendChild(first);
@@ -582,8 +588,6 @@ function openDeck(p, name, editing) {
   // En una sala en curso el formulario va arriba de las cartas, para cambiar el mazo sin bajar.
   if (editing) $("#deckDlg").insertBefore($("#dkForm"), $("#dkView")); else $("#deckDlg").appendChild($("#dkForm"));
   dkPlayer = p;
-  dkPick = null;
-  $("#dkForm").hidden = false;
   $("#dkForm").reset();
   $("#dkTitle").textContent = "Mazo de " + name;
   $("#dkName").value = p.deck || "";
@@ -613,26 +617,19 @@ async function drawDeck(list) {
       const label = cardInfo[id] ? cardInfo[id].name : "Carta " + id;
       const c = el("div", "dk-card", label); c.title = label; grid.appendChild(c);
       if (n > 1) c.appendChild(el("i", null, "x" + n));
-      if (dkPick) {
-        const pick = dkPick;
-        c.classList.add("pick"); c.tabIndex = 0; c.setAttribute("role", "button"); c.setAttribute("aria-label", "Usar " + label + " como portada");
-        c.addEventListener("click", () => pick(id));
-        c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(id); } });
-      }
       cardImage(id).then((url) => {
         if (url) { const img = el("img"); img.src = url; img.alt = label; img.onerror = () => img.remove(); c.insertBefore(img, c.querySelector("i")); return; }
         if (cardInfo[id] || turn !== dkDraw) return;
         // Codigo que la base no conoce: se puede indicar a mano cual es.
         const ask = el("button", "small ask", "¿Cuál es?"); ask.type = "button";
-        ask.addEventListener("click", () => identify(id, list));
+        ask.addEventListener("click", () => identify(id, view, () => drawDeck(list)));
         c.appendChild(ask);
       });
     });
   }
 }
 /* El usuario busca la carta por nombre y su imagen queda guardada para ese codigo, para todos. */
-function identify(unknown, list) {
-  const view = $("#dkView");
+function identify(unknown, view, redraw) {
   const old = view.querySelector(".identify"); if (old) old.remove();
   const box = el("div", "identify");
   const lab = el("label", "f", "¿Qué carta es el código " + unknown + "? Escribí su nombre en inglés"), input = el("input"); input.type = "text"; lab.appendChild(input);
@@ -656,7 +653,7 @@ function identify(unknown, list) {
           const url = await fetchArt(real, "cards_small", "c" + unknown);
           if (!url) { msg.textContent = "No se pudo guardar la imagen."; return; }
           art.set("c" + unknown, url);
-          drawDeck(list);
+          redraw();
         });
       });
     } catch (e) { msg.textContent = "No se pudo buscar: " + e.message; }
@@ -966,15 +963,6 @@ async function copyDeck(d, button) {
   try { await navigator.clipboard.writeText(code); button.textContent = "¡Copiado!"; setTimeout(() => { button.textContent = "Copiar para Omega"; }, 2500); }
   catch (e) { window.prompt("Copiá este código y pegalo en Omega:", code); }
 }
-function viewDeck(d, pick) {
-  dkPlayer = null;
-  dkPick = pick || null;
-  $("#dkForm").hidden = true;
-  $("#dkTitle").textContent = pick ? "Tocá la carta para la portada" : d.name;
-  drawDeck(d.cards);
-  $("#deckDlg").showModal();
-}
-let armedDeck = null;
 /* Portada: solo el arte de la carta. Si no hay (codigos propios de Omega), se acerca la carta entera a su dibujo. */
 async function coverArt(id, box) {
   const file = "a" + id;
@@ -983,15 +971,6 @@ async function coverArt(id, box) {
   if (!url) { url = await cardImage(id); whole = true; }
   if (!url) return;
   const img = el("img", whole ? "whole" : null); img.src = url; img.alt = ""; img.onerror = () => img.remove(); box.appendChild(img);
-}
-function chooseCover(d) {
-  viewDeck(d, async (id) => {
-    dkPick = null;
-    const r = await sb.from("saved_decks").update({ cards: Object.assign({}, d.cards, { cover: id }) }).eq("id", d.id);
-    $("#deckDlg").close();
-    if (r.error) banner("No se pudo cambiar la portada: " + r.error.message);
-    await load();
-  });
 }
 async function toBuilder(d) {
   if (!builder) return;
@@ -1010,36 +989,249 @@ function renderUploaded() {
   const grid = el("div", "mydecks");
   list.forEach((d) => {
     const item = el("div", "mydeck");
-    const cover = el("button", "cover"); cover.type = "button"; cover.setAttribute("aria-label", "Ver las cartas de " + d.name);
-    cover.addEventListener("click", () => viewDeck(d));
+    const cover = el("button", "cover"); cover.type = "button"; cover.setAttribute("aria-label", "Abrir el mazo " + d.name);
+    cover.addEventListener("click", () => openMyDeck(d));
     const first = d.cards.cover || d.cards.extra[0] || d.cards.main[0];
     cover.appendChild(el("span", "tname", d.name));
     if (first) coverArt(first, cover);
     item.appendChild(cover);
-    const info = el("div", "mdinfo");
-    info.appendChild(el("span", "note", "Main " + d.cards.main.length + " · Extra " + d.cards.extra.length + " · Side " + d.cards.side.length));
-    const tools = el("div", "tools");
-    const copy = el("button", "small solid", "Copiar para Omega"); copy.type = "button"; copy.addEventListener("click", () => copyDeck(d, copy)); tools.appendChild(copy);
-    const see = el("button", "small", "Ver cartas"); see.type = "button"; see.addEventListener("click", () => viewDeck(d)); tools.appendChild(see);
-    const build = el("button", "small", "Abrir en Deck builder"); build.type = "button"; build.addEventListener("click", () => toBuilder(d)); tools.appendChild(build);
-    if (mine) {
-      const pic = el("button", "small", "Cambiar portada"); pic.type = "button"; pic.addEventListener("click", () => chooseCover(d)); tools.appendChild(pic);
-      const del = el("button", "small", armedDeck === d.id ? "¿Seguro?" : "Borrar"); del.type = "button";
-      del.addEventListener("click", async () => {
-        if (armedDeck !== d.id) { armedDeck = d.id; del.textContent = "¿Seguro?"; setTimeout(() => { armedDeck = null; del.textContent = "Borrar"; }, 4000); return; }
-        armedDeck = null;
-        const r = await sb.from("saved_decks").delete().eq("id", d.id);
-        if (r.error) banner("No se pudo borrar el mazo: " + r.error.message);
-        await load();
-      });
-      tools.appendChild(del);
-    }
-    info.appendChild(tools);
-    item.appendChild(info);
     grid.appendChild(item);
   });
   box.appendChild(grid);
 }
+/* ---------- ventana de un mazo subido: opciones, edicion y orden de las cartas ---------- */
+let md = null;   // { deck, name, cards, cover, edit, dirty, sel, turn }
+const MD_ZONES = [["main", "Main", 60], ["extra", "Extra", 15], ["side", "Side", 15]];
+const isExtraCard = (id) => !!(cardInfo[id] && cardInfo[id].extra);
+const cardLabel = (id) => (cardInfo[id] ? cardInfo[id].name : "Carta " + id);
+function mdSay(text, kind) { const s = $("#mdStatus"); s.textContent = text || ""; s.className = "status" + (kind ? " " + kind : ""); }
+const mdOwner = () => !!me && md.deck.owner === me.id;
+
+async function openMyDeck(d) {
+  const c = d.cards;
+  md = { deck: d, name: d.name, cards: { main: c.main.slice(), extra: c.extra.slice(), side: c.side.slice() }, cover: c.cover, edit: false, dirty: false, sel: null };
+  mdSay(""); $("#mdFound").textContent = ""; $("#mdSearch").value = "";
+  drawMd();
+  $("#mdDlg").showModal();
+  const current = md, need = Array.from(new Set([].concat(c.main, c.extra, c.side))).filter((id) => !cardInfo[id] || !cardInfo[id].kind);
+  if (!need.length) return;
+  try { await fetchCards(need); localStorage.setItem("gc-cartas", JSON.stringify(cardInfo)); } catch (e) {}
+  if (md !== current) return;
+  // Con los tipos ya conocidos, cada carta del Extra va a su lugar.
+  md.cards.extra = md.cards.extra.concat(md.cards.main.filter(isExtraCard));
+  md.cards.main = md.cards.main.filter((id) => !isExtraCard(id));
+  drawMd();
+}
+function mdButton(label, cls, action) {
+  const b = el("button", cls || "small", label); b.type = "button";
+  b.addEventListener("click", () => action(b));
+  return b;
+}
+function drawMd() {
+  const d = md.deck, owner = mdOwner();
+  $("#mdTitle").textContent = md.name;
+  const bar = $("#mdActions"); bar.textContent = "";
+  if (!md.edit) {
+    bar.appendChild(mdButton("Copiar para Omega", "small solid", (b) => copyDeck(Object.assign({}, d, { cards: md.cards }), b)));
+    bar.appendChild(mdButton("Abrir en Deck builder", "small", () => { $("#mdDlg").close(); toBuilder(d); }));
+    if (owner) {
+      bar.appendChild(mdButton("✎ Editar", "small", () => { md.edit = true; mdSay("Arrastrá las cartas para acomodarlas. Tocá una para ver más opciones."); drawMd(); }));
+      let sure = false;
+      bar.appendChild(mdButton("Borrar mazo", "small", async (b) => {
+        if (!sure) { sure = true; b.textContent = "¿Seguro? Tocá de nuevo"; setTimeout(() => { sure = false; b.textContent = "Borrar mazo"; }, 4000); return; }
+        const r = await sb.from("saved_decks").delete().eq("id", d.id);
+        if (r.error) return mdSay("No se pudo borrar: " + r.error.message, "err");
+        $("#mdDlg").close(); await load();
+      }));
+    }
+  } else {
+    bar.appendChild(mdButton("Guardar cambios", "small solid", saveMd));
+    bar.appendChild(mdButton("Ordenar solo", "small", sortMd));
+    bar.appendChild(mdButton("Cancelar", "small", () => { mdSay(""); openMyDeck(md.deck); }));
+  }
+  $("#mdEdit").hidden = !md.edit;
+  $("#mdName").value = md.name;
+  drawMdCards();
+  drawMdSelected();
+}
+function drawMdCards() {
+  const box = $("#mdCards"); box.textContent = "";
+  MD_ZONES.forEach(([zone, title]) => {
+    const ids = md.cards[zone];
+    if (!ids.length && !md.edit) return;
+    box.appendChild(el("h3", "dk-sec", title + " · " + ids.length));
+    const grid = el("div", "dk-cards md-zone" + (md.edit ? " editing" : "")); grid.dataset.zone = zone;
+    ids.forEach((id, i) => grid.appendChild(mdCard(zone, i, id)));
+    box.appendChild(grid);
+  });
+}
+function mdCard(zone, i, id) {
+  const label = cardLabel(id);
+  const c = el("div", "dk-card", label); c.title = label; c.dataset.id = id;
+  if (md.sel && md.sel.zone === zone && md.sel.i === i) c.classList.add("sel");
+  if (md.cover === id && md.edit) c.appendChild(el("i", null, "★"));
+  cardImage(id).then((url) => {
+    if (url) { const img = el("img"); img.src = url; img.alt = label; img.draggable = false; img.onerror = () => img.remove(); c.insertBefore(img, c.querySelector("i")); return; }
+    if (cardInfo[id] || md.edit) return;
+    const ask = el("button", "small ask", "¿Cuál es?"); ask.type = "button";
+    ask.addEventListener("click", () => identify(id, $("#mdCards"), drawMdCards));
+    c.appendChild(ask);
+  });
+  if (md.edit) {
+    c.tabIndex = 0; c.setAttribute("role", "button"); c.setAttribute("aria-label", label);
+    const choose = () => { md.sel = { zone: zone, i: i }; drawMdCards(); drawMdSelected(); };
+    c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(); } });
+    dragCard(c, choose);
+  }
+  return c;
+}
+/* Arrastrar con el mouse, o manteniendo apretado en el celular. Un toque corto elige la carta. */
+function dragCard(node, choose) {
+  let start = null, ghost = null, timer = null;
+  const begin = () => {
+    ghost = node.cloneNode(true); ghost.className = "dk-card md-ghost";
+    ghost.style.width = node.offsetWidth + "px";
+    $("#mdDlg").appendChild(ghost);
+    node.classList.add("moving");
+    move(start.x, start.y);
+  };
+  const move = (x, y) => {
+    ghost.style.left = x - ghost.offsetWidth / 2 + "px"; ghost.style.top = y - ghost.offsetHeight / 2 + "px";
+    const dlg = $("#mdDlg"), r = dlg.getBoundingClientRect();
+    if (y > r.bottom - 90) dlg.scrollTop += 12; else if (y < r.top + 90) dlg.scrollTop -= 12;
+    const under = document.elementFromPoint(x, y); if (!under) return;
+    const id = Number(node.dataset.id);
+    const card = under.closest(".md-zone .dk-card"), zone = card ? card.parentNode : under.closest(".md-zone");
+    if (!zone || !zoneTakes(zone.dataset.zone, id)) return;
+    if (!card) zone.appendChild(node);
+    else if (card !== node) {
+      const box = card.getBoundingClientRect();
+      zone.insertBefore(node, x > box.left + box.width / 2 ? card.nextSibling : card);
+    }
+  };
+  const stop = (dropped) => {
+    clearTimeout(timer);
+    window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); window.removeEventListener("pointercancel", onCancel);
+    const was = ghost; if (ghost) ghost.remove(); ghost = null; start = null;
+    node.classList.remove("moving");
+    if (was) readMdOrder(); else if (dropped) choose();
+  };
+  const onMove = (e) => {
+    if (!start) return;
+    const far = Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6;
+    if (ghost) return move(e.clientX, e.clientY);
+    if (!far) return;
+    if (start.touch) return stop(false);   // esta deslizando la pantalla
+    begin(); move(e.clientX, e.clientY);
+  };
+  const onUp = () => stop(true), onCancel = () => stop(false);
+  node.addEventListener("pointerdown", (e) => {
+    if (e.button) return;
+    start = { x: e.clientX, y: e.clientY, touch: e.pointerType === "touch" };
+    if (start.touch) timer = setTimeout(begin, 300);
+    window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp); window.addEventListener("pointercancel", onCancel);
+  });
+  node.addEventListener("touchmove", (e) => { if (ghost) e.preventDefault(); }, { passive: false });
+  node.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+const zoneTakes = (zone, id) => zone === "side" || (zone === "extra") === isExtraCard(id);
+/* Lee el orden que quedo en pantalla. */
+function readMdOrder() {
+  const next = {};
+  MD_ZONES.forEach(([zone, , max]) => {
+    next[zone] = Array.from($("#mdCards").querySelectorAll('.md-zone[data-zone="' + zone + '"] .dk-card')).map((c) => Number(c.dataset.id));
+    if (next[zone].length > max && next[zone].length > md.cards[zone].length) next.full = true;
+  });
+  if (next.full) mdSay("Esa sección está llena.", "err"); else { md.cards = next; md.dirty = true; }
+  md.sel = null; drawMdCards(); drawMdSelected();
+}
+function drawMdSelected() {
+  const bar = $("#mdSel"); bar.textContent = "";
+  const s = md.sel, id = s && md.cards[s.zone][s.i];
+  bar.hidden = !md.edit || id === undefined || id === null;
+  if (bar.hidden) return;
+  const list = md.cards[s.zone];
+  const done = () => { md.dirty = true; drawMdCards(); drawMdSelected(); };
+  bar.appendChild(el("b", null, cardLabel(id)));
+  const tools = el("div", "tools");
+  [["◀", -1, "Mover antes"], ["▶", 1, "Mover después"]].forEach(([icon, step, name]) => {
+    const b = mdButton(icon, "small", () => {
+      const to = s.i + step; if (to < 0 || to >= list.length) return;
+      list[s.i] = list[to]; list[to] = id; s.i = to; done();
+    });
+    b.setAttribute("aria-label", name); tools.appendChild(b);
+  });
+  const other = s.zone === "side" ? (isExtraCard(id) ? "extra" : "main") : "side";
+  tools.appendChild(mdButton("Pasar al " + { main: "Main", extra: "Extra", side: "Side" }[other], "small", () => {
+    const max = MD_ZONES.find((z) => z[0] === other)[2];
+    if (md.cards[other].length >= max) return mdSay("Esa sección está llena.", "err");
+    list.splice(s.i, 1); md.cards[other].push(id); md.sel = null; done();
+  }));
+  tools.appendChild(mdButton("+1 copia", "small", () => addToMd(id, s.zone, s.i + 1)));
+  tools.appendChild(mdButton("★ Usar de portada", "small", () => { md.cover = id; mdSay("Portada elegida. Falta guardar.", "ok"); done(); }));
+  tools.appendChild(mdButton("Quitar", "small", () => { list.splice(s.i, 1); md.sel = null; done(); }));
+  bar.appendChild(tools);
+}
+function addToMd(id, zone, at) {
+  const [, , max] = MD_ZONES.find((z) => z[0] === zone);
+  const same = [].concat(md.cards.main, md.cards.extra, md.cards.side).filter((x) => cardLabel(x) === cardLabel(id)).length;
+  if (same >= 3) return mdSay("Ya tenés 3 copias de " + cardLabel(id) + ".", "err");
+  if (md.cards[zone].length >= max) return mdSay("Esa sección está llena.", "err");
+  md.cards[zone].splice(at === undefined ? md.cards[zone].length : at, 0, id);
+  md.dirty = true; mdSay(cardLabel(id) + " agregada. Falta guardar.", "ok");
+  drawMdCards(); drawMdSelected();
+}
+/* Monstruos, magias y trampas; dentro de cada grupo, por nombre. */
+function sortMd() {
+  const kind = (id) => (cardInfo[id] && cardInfo[id].kind) || 4;
+  MD_ZONES.forEach(([zone]) => md.cards[zone].sort((a, b) => kind(a) - kind(b) || cardLabel(a).localeCompare(cardLabel(b))));
+  md.sel = null; md.dirty = true; drawMdCards(); drawMdSelected();
+}
+async function searchMd() {
+  const q = clean($("#mdSearch").value), found = $("#mdFound"); if (!q) return;
+  found.textContent = "Buscando…";
+  try {
+    const r = await fetch("https://db.ygoprodeck.com/api/v7/cardinfo.php?num=12&offset=0&fname=" + encodeURIComponent(q));
+    const cards = r.ok ? (await r.json()).data || [] : [];
+    found.textContent = cards.length ? "" : "No encontré cartas con ese nombre en inglés.";
+    cards.forEach((card) => {
+      const id = card.card_images[0].id;
+      cardInfo[id] = { name: card.name, extra: /Fusion|Synchro|XYZ|Link/i.test(card.type), kind: /Spell/i.test(card.type) ? 2 : /Trap/i.test(card.type) ? 3 : 1 };
+      const b = el("button", "dk-card", card.name); b.type = "button"; b.title = card.name; found.appendChild(b);
+      cardImage(id).then((url) => { if (!url) return; const img = el("img"); img.src = url; img.alt = card.name; b.appendChild(img); });
+      b.addEventListener("click", () => addToMd(id, $("#mdToSide").checked ? "side" : isExtraCard(id) ? "extra" : "main"));
+    });
+  } catch (e) { found.textContent = "No se pudo buscar. Probá de nuevo."; }
+}
+async function saveMd(button) {
+  button.disabled = true; mdSay("Guardando…");
+  const all = [].concat(md.cards.main, md.cards.extra, md.cards.side);
+  if (!all.length) { button.disabled = false; return mdSay("El mazo quedó vacío. Agregá cartas o borrá el mazo.", "err"); }
+  const cards = Object.assign({}, md.cards);
+  if (md.cover && all.includes(md.cover)) cards.cover = md.cover;
+  const row = { name: md.name || md.deck.name, cards: cards };
+  const r = await sb.from("saved_decks").update(row).eq("id", md.deck.id);
+  if (r.error) { button.disabled = false; return mdSay("No se pudo guardar: " + r.error.message, "err"); }
+  md.deck = Object.assign({}, md.deck, row); md.name = row.name; md.edit = false; md.dirty = false; md.sel = null;
+  mdSay("Cambios guardados.", "ok"); drawMd();
+  await load();
+}
+$("#mdName").addEventListener("input", (e) => { md.name = clean(e.target.value); md.dirty = true; $("#mdTitle").textContent = md.name; });
+$("#mdFind").addEventListener("click", searchMd);
+$("#mdSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchMd(); } });
+/* Cerrar con cambios sin guardar pide confirmar. */
+let mdLeaving = 0;
+function closeMd(e) {
+  if (md && md.dirty && Date.now() - mdLeaving > 5000) {
+    mdLeaving = Date.now(); mdSay("Hay cambios sin guardar. Tocá Cerrar otra vez para descartarlos.", "err");
+    if (e) e.preventDefault();
+    return;
+  }
+  mdLeaving = 0; $("#mdDlg").close();
+}
+$("#mdClose").addEventListener("click", () => closeMd());
+$("#mdDlg").addEventListener("cancel", closeMd);
+
 function upMsg(text, kind) { const m = $("#upStatus"); m.textContent = text || ""; m.className = "status" + (kind ? " " + kind : ""); }
 $("#upFile").addEventListener("change", async (e) => {
   const f = e.target.files[0]; if (!f) return;
@@ -1080,6 +1272,8 @@ $("#backup").addEventListener("click", async () => {
   try {
     const copy = { fecha: new Date().toISOString() };
     for (const t of [["profiles", "*"], ["duels", "*"], ["duel_players", "*"], ["confirmations", "*"], ["deck_votes", "*"], ["saved_decks", "*"], ["banlists", "*"]]) copy[t[0]] = await everything(t[0], t[1]);
+    // Si todavia no existe alguna de estas tablas, el respaldo se hace igual.
+    for (const t of ["tournaments", "tournament_entries", "achievements"]) { try { copy[t] = await everything(t, "*"); } catch (e) {} }
     const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(copy, null, 1)], { type: "application/json" }));
     a.download = "respaldo-gordos-" + copy.fecha.slice(0, 10) + ".json"; a.click(); URL.revokeObjectURL(a.href);
     banner("");
@@ -1114,21 +1308,32 @@ function updateLists(st) {
 
 function renderAll() {
   const st = compute();
-  redrawRooms(); renderGeneral(st); renderHistory(); renderProfile(st); renderUploaded(); renderDecks(st); updateLists(st);
+  redrawRooms(); renderGeneral(st); renderHistory(); renderProfile(st); logros.render(st.people, profileIdent); renderUploaded(); renderDecks(st); updateLists(st);
   if (me && !prefilled && !$("#a1").value) {
     const n = profileName(me.id); if (n) { $("#a1").value = n; $("#a1").dataset.uid = me.id; prefilled = true; syncLabels(); }
   }
 }
 
 /* ---------- datos ---------- */
+/* Trae todos los duelos de a tandas (Supabase entrega hasta 1000 por pedido). */
+async function allDuels() {
+  let out = [];
+  for (let from = 0; ; from += 1000) {
+    const r = await sb.from("duels").select("*, duel_players(*), confirmations(user_id)").order("created_at", { ascending: false }).range(from, from + 999);
+    if (r.error) return r;
+    out = out.concat(r.data || []);
+    if ((r.data || []).length < 1000) return { data: out, error: null };
+  }
+}
 async function load() {
   if (!sb || !session) return;
   const res = await Promise.all([
     sb.from("profiles").select("*"),
-    sb.from("duels").select("*, duel_players(*), confirmations(user_id)").order("created_at", { ascending: false }).limit(500),
+    allDuels(),
     sb.from("deck_votes").select("*"),
     sb.from("saved_decks").select("*").order("created_at", { ascending: false }).limit(500),
-    torneos.load()
+    torneos.load(),
+    logros.load()
   ]);
   const err = res[0].error || res[1].error || res[2].error;
   if (err) { banner("No se pudieron leer los datos: " + err.message + ". Revisá que corriste el archivo setup.sql."); return; }
@@ -1320,6 +1525,7 @@ function combo(input, isDeck, source) {
 }
 ["a1", "a2", "a3", "b1", "b2", "b3"].forEach((id) => { combo($("#" + id), false); combo($("#" + id + "d"), true); });
 combo($("#dkName"), true);
+combo($("#acDeck"), true);
 
 function resolveUser(name) {
   const k = key(name); const p = profiles.find((x) => key(x.name) === k); return p ? p.id : null;
@@ -1400,7 +1606,8 @@ function show(v) {
   document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.view === v ? "page" : "false"));
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
-const torneos = sb ? initTorneos({ sb: sb, $: $, el: el, clean: clean, key: key, me: () => me, profiles: () => profiles, profileName: profileName, roomCard: roomCard, combo: combo, banner: banner, reload: load }) : null;
+const torneos = sb ? initTorneos({ sb: sb, $: $, el: el, clean: clean, key: key, me: () => me, profiles: () => profiles, profileName: profileName, faceOf: faceOf, roomCard: roomCard, combo: combo, banner: banner, reload: load }) : null;
+const logros = sb ? initLogros({ sb: sb, $: $, el: el, clean: clean, key: key, norm: norm, me: () => me, profiles: () => profiles, duels: () => duels, cups: () => torneos.results(), banner: banner, reload: load }) : null;
 const builder = sb ? initBuilder({ sb: sb, $: $, el: el, norm: norm, clean: clean, cardImage: cardImage, parseDeck: parseDeck, profileName: profileName, me: () => me }) : null;
 document.querySelector("nav button[data-view=builder]").addEventListener("click", () => { if (builder) builder.open(); });
 document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => { document.querySelector("nav button[data-view=" + b.dataset.go + "]").click(); window.scrollTo(0, 0); }));
