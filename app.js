@@ -480,6 +480,7 @@ function duelItem(d) {
   meta.appendChild(el("span", null, fmtDate(d.created_at)));
   if (d.finished_at) meta.appendChild(el("span", null, "Duró " + elapsed(d.created_at, d.finished_at)));
   const by = profileName(d.created_by); if (by) meta.appendChild(el("span", null, "Anotó " + by));
+  if (d.edited_at) meta.appendChild(el("span", null, "Editado" + (profileName(d.edited_by) ? " por " + profileName(d.edited_by) : "")));
   li.appendChild(meta);
   if (d.note) li.appendChild(el("div", "meta", d.note));
 
@@ -491,6 +492,11 @@ function duelItem(d) {
   const cb = el("button", "small" + (mine ? " on" : ""), mine ? "Quitar mi confirmación" : "Confirmar (lo vi)"); cb.type = "button";
   cb.addEventListener("click", () => toggleConfirm(d.id, mine, cb));
   tools.appendChild(cb);
+  if (me && (d.created_by === me.id || (d.duel_players || []).some((p) => p.user_id === me.id))) {
+    const ed = el("button", "small", "✎ Editar"); ed.type = "button";
+    ed.addEventListener("click", () => openEdit(d));
+    tools.appendChild(ed);
+  }
   if (me && d.created_by === me.id) {
     const del = el("button", "small", armed === d.id ? "¿Seguro? Tocá de nuevo" : "Borrar"); del.type = "button";
     del.addEventListener("click", () => {
@@ -505,6 +511,133 @@ function duelItem(d) {
   li.appendChild(deckButtons(d));
   li.appendChild(tools);
   return li;
+}
+
+/* ---------- editar un duelo ya anotado ---------- */
+let ed = null;   // { duel, rows: [{ p, shown, name, deck }] }
+function edSay(text) { const s = $("#edStatus"); s.textContent = text || ""; s.className = "status" + (text ? " err" : ""); }
+const shownName = (p) => (p.user_id && profileName(p.user_id)) || p.player_name;
+function edSideNames(side) { return ed.rows.filter((r) => r.p.side === side).map((r) => clean(r.name.value) || r.shown).join(" y "); }
+/* Actualiza los nombres de las opciones sin perder lo elegido. */
+function edLabels() {
+  const win = $("#edWinner"), slow = $("#edSlow"), w = win.value, t = slow.value;
+  win.textContent = "";
+  [["a", "Ganó " + edSideNames("a")], ["b", "Ganó " + edSideNames("b")], ["draw", "Empate"], ["void", "Se crasheó (inválida)"]].forEach(([v, label]) => { const o = el("option", null, label); o.value = v; win.appendChild(o); });
+  win.value = w;
+  slow.textContent = "";
+  const none = el("option", null, "Nadie"); none.value = ""; slow.appendChild(none);
+  ed.rows.forEach((r) => { const o = el("option", null, clean(r.name.value) || r.shown); o.value = r.p.id; slow.appendChild(o); });
+  slow.value = t;
+}
+function openEdit(d) {
+  const box = $("#edPlayers"); box.textContent = "";
+  ed = { duel: d, rows: [] };
+  const players = (d.duel_players || []).slice().sort((a, b) => (a.side === b.side ? a.id - b.id : a.side < b.side ? -1 : 1));
+  players.forEach((p, i) => {
+    const row = el("div", "edrow"), shown = shownName(p);
+    const field = (label, id, value, isDeck) => {
+      const f = el("div", "f"), lab = el("label", null, label), wrap = el("div", "combo"), input = el("input");
+      input.type = "text"; input.id = id; input.maxLength = 40; input.value = value; lab.htmlFor = id;
+      wrap.appendChild(input); f.appendChild(lab); f.appendChild(wrap); row.appendChild(f);
+      combo(input, isDeck, isDeck ? undefined : () => profiles.map((x) => ({ name: x.name, uid: x.id, hint: "registrado" })).sort((a, b) => a.name.localeCompare(b.name)));
+      return input;
+    };
+    const name = field("Lado " + p.side.toUpperCase() + ": jugador", "edn" + i, shown, false);
+    const deck = field("Mazo", "edd" + i, p.deck || "", true);
+    if (d.tournament_id) name.disabled = true;
+    name.addEventListener("input", edLabels); name.addEventListener("blur", edLabels);
+    box.appendChild(row);
+    ed.rows.push({ p: p, shown: shown, name: name, deck: deck });
+  });
+  $("#edWinner").textContent = ""; $("#edSlow").textContent = "";
+  edLabels();
+  $("#edWinner").value = d.winner;
+  const late = players.find((p) => p.timeout); $("#edSlow").value = late ? late.id : "";
+  $("#edFormat").value = d.format || "";
+  const plat = $("#edPlatform"); plat.textContent = "";
+  Array.from($("#platform").options).forEach((o) => plat.appendChild(el("option", null, o.textContent)));
+  plat.value = d.platform || plat.options[0].value;
+  $("#edNote").value = d.note || "";
+  $("#edCup").hidden = !d.tournament_id;
+  edSay("");
+  $("#edDlg").showModal();
+}
+/* Como en el formulario nuevo: quien se quedo sin tiempo es del lado que perdio. */
+$("#edSlow").addEventListener("change", () => {
+  const r = ed.rows.find((x) => String(x.p.id) === $("#edSlow").value);
+  if (r) $("#edWinner").value = r.p.side === "a" ? "b" : "a";
+});
+$("#edWinner").addEventListener("change", () => {
+  const r = ed.rows.find((x) => String(x.p.id) === $("#edSlow").value), w = $("#edWinner").value;
+  if (r && (w === r.p.side || (w !== "a" && w !== "b"))) $("#edSlow").value = "";
+});
+$("#edClose").addEventListener("click", () => $("#edDlg").close());
+$("#edForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const slow = $("#edSlow").value, seen = new Set();
+  const list = [];
+  for (const r of ed.rows) {
+    let name = clean(r.name.value), uid = r.p.user_id || null;
+    if (!name) return edSay("Falta el nombre de un jugador.");
+    if (name !== r.shown) {   // cambio el jugador
+      const prof = profiles.find((x) => x.id === r.name.dataset.uid) || profiles.find((x) => key(x.name) === key(name));
+      uid = prof ? prof.id : null;
+      if (prof) name = prof.name;
+    } else name = r.p.player_name;
+    const who = uid || key(name);
+    if (seen.has(who)) return edSay("Hay un jugador repetido.");
+    seen.add(who);
+    list.push({ id: r.p.id, player_name: name, user_id: uid, deck: clean(r.deck.value), timeout: String(r.p.id) === slow });
+  }
+  $("#edSave").disabled = true;
+  const res = await sb.rpc("edit_duel", { p_duel: ed.duel.id, p_winner: $("#edWinner").value, p_format: clean($("#edFormat").value), p_platform: $("#edPlatform").value, p_note: clean($("#edNote").value), p_players: list });
+  $("#edSave").disabled = false;
+  if (res.error) return edSay(/edit_duel/.test(res.error.message) ? "Falta correr editar.sql en Supabase." : "No se pudo guardar: " + res.error.message);
+  if (res.data === false) return edSay("Solo puede editarlo quien lo anotó o quien lo jugó.");
+  $("#edDlg").close();
+  await load();
+});
+
+/* ---------- mas estadisticas del perfil ---------- */
+function moreStats(ident) {
+  const box = $("#p-more"); box.textContent = "";
+  const idOf = (p) => (p.user_id ? "u:" + p.user_id : "n:" + key(p.player_name));
+  const rivals = new Map(), mates = new Map(), against = new Map(), formats = new Map();
+  const bump = (map, k, name, res) => {
+    const x = map.get(k) || { name: name, n: 0, w: 0, l: 0 };
+    x.n++; if (res === "w") x.w++; else if (res === "l") x.l++;
+    map.set(k, x);
+  };
+  let n = 0, run = 0, kind = "", bestW = 0, bestL = 0, late = 0;
+  duels.slice().sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).forEach((d) => {
+    const mine = (d.duel_players || []).find((p) => idOf(p) === ident); if (!mine) return;
+    const res = d.winner === "draw" ? "d" : d.winner === mine.side ? "w" : "l";
+    n++;
+    run = res === "d" ? 0 : res === kind ? run + 1 : 1; kind = res;
+    if (res === "w") bestW = Math.max(bestW, run); else if (res === "l") { bestL = Math.max(bestL, run); if (mine.timeout) late++; }
+    bump(formats, norm(d.format), d.format || "Sin formato", res);
+    d.duel_players.forEach((p) => {
+      if (p === mine) return;
+      const who = (p.user_id && profileName(p.user_id)) || p.player_name;
+      if (p.side === mine.side) return bump(mates, idOf(p), who, res);
+      bump(rivals, idOf(p), who, res);
+      if (p.deck) bump(against, norm(p.deck), p.deck, res);
+    });
+  });
+  if (!n) return;
+  const panel = (title) => { const p = el("div", "panel"); p.appendChild(el("h2", null, title)); box.appendChild(p); return p; };
+  const streaks = el("div", "tiles");
+  [[kind === "d" ? "—" : run + (kind === "w" ? " G" : " P"), "Racha actual"], [bestW, "Mejor racha ganando"], [bestL, "Peor racha perdiendo"], [late, "Perdidas por tiempo"]].forEach(([v, label]) => {
+    const t = el("div", "tile"); t.appendChild(el("b", null, String(v))); t.appendChild(el("span", null, label)); streaks.appendChild(t);
+  });
+  panel("Rachas").appendChild(streaks);
+  [["Contra cada rival", "Rival", rivals], ["Con cada compañero", "Compañero", mates], ["Contra qué mazos", "Mazo rival", against], ["Por formato", "Formato", formats]].forEach(([title, head, map]) => {
+    if (!map.size) return;
+    const rows = Array.from(map.values()).sort((a, b) => b.n - a.n || pct(b.w, b.n) - pct(a.w, a.n)).slice(0, 8);
+    panel(title).appendChild(table([head, "Duelos", "G", "P", "% G"], rows.map((x) => {
+      const tr = el("tr"); tr.appendChild(cell(x.name, "name")); [x.n, x.w, x.l, pct(x.w, x.n) + "%"].forEach((v) => tr.appendChild(cell(v))); return tr;
+    })));
+  });
 }
 
 /* ---------- listas de cartas ---------- */
@@ -801,6 +934,7 @@ function renderProfile(st) {
   const p = st.people.get(profileIdent);
   const prof = profileIdent && profileIdent.indexOf("u:") === 0 ? profiles.find((x) => x.id === profileIdent.slice(2)) : null;
   head.appendChild(profileCard(prof, (prof && prof.name) || (p && p.name) || ""));
+  moreStats(profileIdent);
   if (!p) { rbox.appendChild(el("p", "note", "Este jugador todavía no tiene duelos.")); dbox.appendChild(el("p", "note", "Sin mazos todavía.")); return; }
 
   const t = el("div", "tiles");

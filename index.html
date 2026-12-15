@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
 <div class="topbar">
@@ -212,7 +212,7 @@
         <div id="p-saved"></div>
       </div>
       <div class="grid2">
-        <div class="panel"><h2>Mazos que usa</h2><div id="p-decks"></div></div>
+        <div class="pcol"><div class="panel"><h2>Mazos que usa</h2><div id="p-decks"></div></div><div id="p-more" class="pcol"></div></div>
         <div class="panel"><h2>Últimos duelos</h2><div id="p-recent"></div></div>
       </div>
       <div class="actions"><button type="button" class="small" id="backup">Descargar respaldo</button><span class="note">Copia de duelos, mazos y listas. Conviene bajarla una vez al mes.</span></div>
@@ -265,6 +265,21 @@
   </div>
   <div id="mdCards"></div>
   <div id="mdSel" hidden></div>
+</dialog>
+
+<dialog id="edDlg" aria-labelledby="edTitle">
+  <div class="dk-head"><h2 id="edTitle">Editar duelo</h2><button class="small" type="button" id="edClose">Cerrar</button></div>
+  <form id="edForm" autocomplete="off">
+    <p class="note" id="edCup" hidden>Es un duelo de torneo: los jugadores no se cambian. Si cambiás quién ganó, puede cambiar el cuadro.</p>
+    <label class="f" for="edWinner">Resultado<select id="edWinner"></select></label>
+    <label class="f" for="edSlow">⏱ ¿Quién se quedó sin tiempo?<select id="edSlow"></select></label>
+    <div id="edPlayers"></div>
+    <label class="f" for="edFormat">Formato<input type="text" id="edFormat" list="formatsList" maxlength="40"></label>
+    <label class="f" for="edPlatform">Dónde jugaron<select id="edPlatform"></select></label>
+    <label class="f" for="edNote">Nota<textarea id="edNote" rows="2" maxlength="500"></textarea></label>
+    <div class="actions"><button class="primary" type="submit" id="edSave">Guardar cambios</button></div>
+    <p class="status" id="edStatus" role="status"></p>
+  </form>
 </dialog>
 
 <dialog id="deckDlg" aria-labelledby="dkTitle">
@@ -338,6 +353,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=23"></script>
+<script type="module" src="app.js?v=24"></script>
 </body>
 </html>

@@ -368,3 +368,11 @@ input[type=number] { width: 100%; min-width: 0; font: inherit; color: var(--fg);
 .logros .binfo { gap: 1px; font-size: .8rem; line-height: 1.25; }
 .logros .binfo .note, .logros .bnum { font-size: .7rem; }
 .logros .bbar { height: 4px; }
+
+/* ---------- editar duelo y estadisticas del perfil ---------- */
+#edForm { display: grid; gap: 10px; margin-top: 10px; }
+#edPlayers { display: grid; gap: 10px; }
+.edrow { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.pcol { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.pcol:empty { display: none; }
+#p-more td, #p-more th { padding-left: 6px; padding-right: 6px; }
