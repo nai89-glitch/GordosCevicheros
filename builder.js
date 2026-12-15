@@ -305,6 +305,7 @@ function search() {
   $("#bPage").textContent = found.length.toLocaleString("es-UY") + " cartas";
   const active = ["fText", "fArch", "fKind", "fSub", "fRace", "fAttr", "fLevel", "fAtkMin", "fAtkMax", "fDefMin", "fDefMax", "fStatus"].filter((id) => val(id) !== "").length;
   $("#fCount").textContent = active ? "(" + active + ")" : "";
+  fit();
 }
 function pager(pages) {
   const box = $("#bPages"); box.textContent = "";
@@ -352,6 +353,46 @@ async function savePoints() {
   await refresh(); changed(); search();
 }
 
+function removeOne(zone, id) {
+  const i = deck[zone].lastIndexOf(id); if (i < 0) return;
+  deck[zone].splice(i, 1); say(""); changed();
+}
+function stack(zone, id, n, r) {
+  const box = el("div", "stack");
+  const card = cardNode(id, () => removeOne(zone, id), badgeFor(id, r));
+  if (n > 1) card.appendChild(el("em", "times", n + "x"));
+  box.appendChild(card);
+  const tools = el("div", "pm");
+  const minus = el("button", null, "−"), plus = el("button", null, "+");
+  minus.type = plus.type = "button";
+  minus.setAttribute("aria-label", "Quitar una copia de " + nameOf(id));
+  plus.setAttribute("aria-label", "Agregar una copia de " + nameOf(id));
+  const copies = [].concat(deck.main, deck.extra, deck.side).filter((x) => nameOf(x) === nameOf(id)).length;
+  plus.disabled = copies >= limitOf(id, r);
+  minus.addEventListener("click", () => removeOne(zone, id));
+  plus.addEventListener("click", () => add(id, zone));
+  tools.appendChild(minus); tools.appendChild(plus); box.appendChild(tools);
+  return box;
+}
+/* Achica las cartas lo necesario para que todo el mazo entre en la pantalla. */
+function fit() {
+  const mat = $("#bDeck"), results = $("#bResults");
+  if (!mat.offsetParent) return;
+  if (!window.matchMedia("(min-width: 900px)").matches) { mat.style.removeProperty("--cw"); mat.style.minHeight = ""; results.style.height = ""; return; }
+  const top = (node) => node.getBoundingClientRect().top + window.scrollY;
+  const room = Math.max(300, window.innerHeight - top(mat) - 8), width = mat.clientWidth - 16;
+  const zones = Array.from(mat.querySelectorAll(".zone")).map((z) => z.children.length);
+  let w = 100;
+  for (; w > 34; w--) {
+    const cols = Math.floor((width + 4) / (w + 4));
+    const height = zones.reduce((sum, n) => sum + 22 + (n ? Math.ceil(n / cols) * (w * 86 / 59 + 24) : 14), 14);
+    if (height <= room) break;
+  }
+  mat.style.setProperty("--cw", w + "px");
+  mat.style.minHeight = room + "px";
+  results.style.height = Math.max(220, window.innerHeight - top(results) - 76) + "px";
+}
+
 function draw() {
   hideTip();
   pointsNote();
@@ -359,7 +400,9 @@ function draw() {
   [["main", "Main"], ["extra", "Extra"], ["side", "Side"]].forEach((z) => {
     box.appendChild(el("h3", "dk-sec", z[1] + " · " + deck[z[0]].length));
     const grid = el("div", "dk-cards zone " + z[0]);
-    deck[z[0]].forEach((id, i) => grid.appendChild(cardNode(id, () => { deck[z[0]].splice(i, 1); changed(); }, badgeFor(id, r))));
+    // Las copias de una misma carta van en una sola pila.
+    const stacks = new Map(); deck[z[0]].forEach((id) => stacks.set(id, (stacks.get(id) || 0) + 1));
+    stacks.forEach((n, id) => grid.appendChild(stack(z[0], id, n, r)));
     box.appendChild(grid);
   });
   const c = check();
@@ -372,14 +415,15 @@ function draw() {
   $("#bDelete").disabled = !deck.id || !own;
   $("#bDeckCount").textContent = H.me() ? "Mazos tuyos: " + decks.filter((d) => d.owner === H.me().id).length : "";
   document.querySelectorAll("#bFormats button").forEach((b) => b.classList.toggle("on", b.dataset.f === deck.format));
+  fit();
 }
 function changed() {
   try { localStorage.setItem(DRAFT, JSON.stringify(deck)); } catch (e) {}
   draw();
 }
-function add(id) {
+function add(id, where) {
   const c = cards.get(id);
-  const zone = target === "side" ? "side" : c && c.extra ? "extra" : "main";
+  const zone = where ? where : target === "side" ? "side" : c && c.extra ? "extra" : "main";
   const copies = [].concat(deck.main, deck.extra, deck.side).filter((x) => nameOf(x) === nameOf(id)).length;
   const max = limitOf(id, rule()), zoneMax = zone === "main" ? 60 : 15;
   if (copies >= max) return say(max === 0 ? nameOf(id) + " no se puede usar en este formato." : "Ya tenés el máximo de " + nameOf(id) + ".", "err");
@@ -537,6 +581,7 @@ export function initBuilder(helpers) {
   ["build", "hand"].forEach((t) => $("#bTab-" + t).addEventListener("click", () => {
     ["build", "hand"].forEach((x) => { $("#bTab-" + x).classList.toggle("on", x === t); $("#bPane-" + x).hidden = x !== t; });
     hideTip(); if (t === "hand" && !hand.length) drawHand(5);
+    fit();
   }));
   $("#bSortDeck").addEventListener("click", () => {
     const order = (id) => (cards.has(id) ? { monster: 1, spell: 2, trap: 3 }[kindOf(cards.get(id).type)] : 4);
@@ -549,6 +594,10 @@ export function initBuilder(helpers) {
     changed(); search();
   });
   $("#pSave").addEventListener("click", savePoints);
+  window.addEventListener("resize", fit);
+  document.querySelectorAll(".dbfilters, #bPoints details").forEach((d) => d.addEventListener("toggle", fit));
+  $("#bImportToggle").addEventListener("click", () => { $("#bImportBox").open = !$("#bImportBox").open; });
+  $("#bImportBox").addEventListener("toggle", fit);
   $("#pReset").addEventListener("click", async () => {
     const r = await sb.from("banlists").delete().eq("id", points.id);
     if (r.error) return say("No se pudo quitar la lista: " + r.error.message, "err");

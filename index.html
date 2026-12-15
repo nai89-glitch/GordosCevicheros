@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
 <div class="topbar">
@@ -144,15 +144,14 @@
     </section>
 
     <section class="view" id="view-builder" hidden>
-      <div class="dbtop">
-        <label class="f" for="bSaved">Mazos guardados<select id="bSaved"></select></label>
-        <label class="f" for="bName">Nombre<input type="text" id="bName" maxlength="40"></label>
-      </div>
-      <div class="dbbtns">
+      <div class="dbbar">
+        <select id="bSaved" aria-label="Mazos guardados"></select>
+        <input type="text" id="bName" maxlength="40" aria-label="Nombre del mazo" placeholder="Nombre del mazo">
         <button type="button" class="solid" id="bSave">Guardar</button>
         <button type="button" id="bNew">Nuevo</button>
-        <button type="button" id="bCopy">Copiar código Omega</button>
-        <button type="button" id="bDownload">Descargar .ydk</button>
+        <button type="button" id="bImportToggle">Importar</button>
+        <button type="button" id="bCopy">Copiar Omega</button>
+        <button type="button" id="bDownload">.ydk</button>
         <button type="button" id="bDelete">Borrar</button>
         <span class="dbcount" id="bDeckCount"></span>
       </div>
@@ -382,6 +381,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=25"></script>
+<script type="module" src="app.js?v=26"></script>
 </body>
 </html>
