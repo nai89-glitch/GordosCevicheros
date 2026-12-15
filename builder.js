@@ -374,22 +374,26 @@ function stack(zone, id, n, r) {
   tools.appendChild(minus); tools.appendChild(plus); box.appendChild(tools);
   return box;
 }
+const size = () => { try { return localStorage.getItem("gc-tam") || "0"; } catch (e) { return "0"; } };
 /* Achica las cartas lo necesario para que todo el mazo entre en la pantalla. */
 function fit() {
   const mat = $("#bDeck"), results = $("#bResults");
   if (!mat.offsetParent) return;
   if (!window.matchMedia("(min-width: 900px)").matches) { mat.style.removeProperty("--cw"); mat.style.minHeight = ""; results.style.height = ""; return; }
   const top = (node) => node.getBoundingClientRect().top + window.scrollY;
-  const room = Math.max(300, window.innerHeight - top(mat) - 8), width = mat.clientWidth - 16;
+// Se mide desde la posicion de la pagina (sin scroll), asi todo entra al abrir el builder.
+  const room = Math.max(300, window.innerHeight - (mat.getBoundingClientRect().top + window.scrollY) - 8), width = mat.clientWidth - 16;
   const zones = Array.from(mat.querySelectorAll(".zone")).map((z) => z.children.length);
-  let w = 100;
-  for (; w > 34; w--) {
+  let w = 120;
+  for (; w > 36; w--) {
     const cols = Math.floor((width + 4) / (w + 4));
-    const height = zones.reduce((sum, n) => sum + 22 + (n ? Math.ceil(n / cols) * (w * 86 / 59 + 24) : 14), 14);
+    const height = zones.reduce((sum, n) => sum + 20 + (n ? Math.ceil(n / cols) * (w * 86 / 59 + 21) : 12), 10);
     if (height <= room) break;
   }
+  const want = Number(size());
+  if (want) w = Math.max(w, want);                  // el tamaño elegido nunca es menor que el automatico
   mat.style.setProperty("--cw", w + "px");
-  mat.style.minHeight = room + "px";
+  mat.style.minHeight = Number(size()) ? "" : room + "px";
   results.style.height = Math.max(220, window.innerHeight - top(results) - 76) + "px";
 }
 
@@ -594,6 +598,8 @@ export function initBuilder(helpers) {
     changed(); search();
   });
   $("#pSave").addEventListener("click", savePoints);
+  $("#bSize").value = size();
+  $("#bSize").addEventListener("change", (e) => { try { localStorage.setItem("gc-tam", e.target.value); } catch (x) {} fit(); });
   window.addEventListener("resize", fit);
   document.querySelectorAll(".dbfilters, #bPoints details").forEach((d) => d.addEventListener("toggle", fit));
   $("#bImportToggle").addEventListener("click", () => { $("#bImportBox").open = !$("#bImportBox").open; });

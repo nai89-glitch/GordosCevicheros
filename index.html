@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
 </head>
 <body>
 <div class="topbar">
@@ -203,7 +203,7 @@
           <p class="note cardinfo" id="bInfo"></p>
         </div>
         <div class="dbright">
-          <div class="dbhead"><button type="button" class="small" id="bSortDeck">Ordenar</button><p class="count" id="bCount"></p></div>
+          <div class="dbhead"><span class="dbl"><button type="button" class="small" id="bSortDeck">Ordenar</button><select id="bSize" aria-label="Tamaño de las cartas"><option value="0">Tamaño: ajustar</option><option value="62">Grandes</option><option value="80">Muy grandes</option></select></span><p class="count" id="bCount"></p></div>
           <ul class="problems" id="bProblems"></ul>
           <div class="deckmat" id="bDeck"></div>
         </div>
@@ -381,6 +381,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=27"></script>
+<script type="module" src="app.js?v=28"></script>
 </body>
 </html>

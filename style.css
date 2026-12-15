@@ -433,3 +433,19 @@ input[type=number] { width: 100%; min-width: 0; font: inherit; color: var(--fg);
 .pm button { height: 18px; min-height: 0; padding: 0; line-height: 1; border-radius: 3px; background: #0d6f99; border-color: #1b93c4; color: #fff; font-weight: 700; }
 .pm button:disabled { opacity: .3; cursor: default; }
 .times { z-index: 2; position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); background: #6b1d12; border: 1px solid #ffb347; color: #fff; border-radius: 4px; padding: 0 5px; font-style: normal; font-weight: 800; font-size: .72rem; line-height: 1.35; }
+
+/* mazo mas grande */
+@media (min-width: 900px) {
+  .builder { grid-template-columns: 370px minmax(0, 1fr); }
+  .dbright { position: sticky; top: 8px; }
+}
+.pm button { height: 16px; }
+.deckmat { padding: 8px; }
+
+.dbright { gap: 4px; }
+.dbhead { margin: 0; }
+.problems { margin: 0; display: flex; flex-wrap: wrap; gap: 0 14px; font-size: .8rem; line-height: 1.3; }
+#view-builder .dbtabs { margin-bottom: 6px; }
+
+.dbl { display: flex; gap: 6px; }
+.dbl select { width: auto; padding: 3px 6px; font-size: .85rem; }

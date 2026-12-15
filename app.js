@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
-import { initBuilder } from "./builder.js?v=16";
+import { initBuilder } from "./builder.js?v=17";
 import { initTorneos } from "./torneos.js?v=2";
 import { initLogros } from "./logros.js?v=1";
 
