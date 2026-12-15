@@ -357,3 +357,14 @@ input[type=number] { width: 100%; min-width: 0; font: inherit; color: var(--fg);
 #mdSel { position: sticky; bottom: -16px; z-index: 5; background: var(--surface); border-top: 2px solid #f0c15a; padding: 10px 0; display: grid; gap: 6px; }
 .md-find { display: flex; gap: 8px; margin: 10px 0 6px; }
 .md-side { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+
+/* logros: plegados y compactos, al final del perfil */
+.logros { margin-top: 16px; padding: 10px 14px; }
+.logros > summary { cursor: pointer; }
+.logros[open] > summary { margin-bottom: 8px; }
+.logros .badges { gap: 6px; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); }
+.logros .badge { gap: 8px; padding: 8px; border-radius: 8px; }
+.logros .bicon { width: 32px; height: 32px; font-size: 1.05rem; border-width: 1px; }
+.logros .binfo { gap: 1px; font-size: .8rem; line-height: 1.25; }
+.logros .binfo .note, .logros .bnum { font-size: .7rem; }
+.logros .bbar { height: 4px; }
