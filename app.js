@@ -1173,6 +1173,9 @@ function drawMd() {
     bar.appendChild(mdButton("Copiar para Omega", "small solid", (b) => copyDeck(Object.assign({}, d, { cards: md.cards }), b)));
     bar.appendChild(mdButton("Abrir en Deck builder", "small", () => { $("#mdDlg").close(); toBuilder(d); }));
     if (owner) {
+      bar.appendChild(mdButton(md.pick ? "Cancelar portada" : "★ Elegir portada", md.pick ? "small solid" : "small", () => {
+        md.pick = !md.pick; mdSay(md.pick ? "Tocá la carta que querés como portada." : ""); drawMd();
+      }));
       bar.appendChild(mdButton("✎ Editar", "small", () => { md.edit = true; mdSay("Arrastrá las cartas para acomodarlas. Tocá una para ver más opciones."); drawMd(); }));
       let sure = false;
       bar.appendChild(mdButton("Borrar mazo", "small", async (b) => {
@@ -1186,6 +1189,7 @@ function drawMd() {
     bar.appendChild(mdButton("Guardar cambios", "small solid", saveMd));
     bar.appendChild(mdButton("Ordenar solo", "small", sortMd));
     bar.appendChild(mdButton("Cancelar", "small", () => { mdSay(""); openMyDeck(md.deck); }));
+    md.pick = false;
   }
   $("#mdEdit").hidden = !md.edit;
   $("#mdName").value = md.name;
@@ -1207,7 +1211,19 @@ function mdCard(zone, i, id) {
   const label = cardLabel(id);
   const c = el("div", "dk-card", label); c.title = label; c.dataset.id = id;
   if (md.sel && md.sel.zone === zone && md.sel.i === i) c.classList.add("sel");
-  if (md.cover === id && md.edit) c.appendChild(el("i", null, "★"));
+  if (md.cover === id && (md.edit || md.pick)) c.appendChild(el("i", null, "★"));
+  if (md.pick) {
+    c.classList.add("pick"); c.tabIndex = 0; c.setAttribute("role", "button"); c.setAttribute("aria-label", "Usar " + label + " como portada");
+    const use = async () => {
+      const cards = Object.assign({}, md.deck.cards, { cover: id });
+      const r = await sb.from("saved_decks").update({ cards: cards }).eq("id", md.deck.id);
+      if (r.error) return mdSay("No se pudo cambiar la portada: " + r.error.message, "err");
+      md.deck = Object.assign({}, md.deck, { cards: cards }); md.cover = id; md.pick = false;
+      mdSay("Portada cambiada.", "ok"); drawMd(); await load();
+    };
+    c.addEventListener("click", use);
+    c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); use(); } });
+  }
   cardImage(id).then((url) => {
     if (url) { const img = el("img"); img.src = url; img.alt = label; img.draggable = false; img.onerror = () => img.remove(); c.insertBefore(img, c.querySelector("i")); return; }
     if (cardInfo[id] || md.edit) return;
