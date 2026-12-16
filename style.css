@@ -451,7 +451,8 @@ input[type=number] { width: 100%; min-width: 0; font: inherit; color: var(--fg);
 .dbl select { width: auto; padding: 3px 6px; font-size: .85rem; }
 
 /* ---------- tier list ---------- */
-.tier-bar { display: grid; gap: 8px; margin-bottom: 12px; }
+.tier-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.tier-bar .note { flex: 1 1 100%; order: 5; }
 .tier-bar select { max-width: 320px; }
 .tier-row { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 0; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface-2); }
 .tier-label { display: grid; place-items: center; text-align: center; color: #0a1626; font-family: var(--font-display); font-weight: 800; font-size: 1.1rem; padding: 6px; }
@@ -467,3 +468,15 @@ input[type=number] { width: 100%; min-width: 0; font: inherit; color: var(--fg);
 .tier-log { margin: 8px 0 0; padding-left: 18px; font-size: .85rem; color: var(--muted); display: grid; gap: 3px; }
 @media (max-width: 560px) { .tier-row { grid-template-columns: 54px minmax(0, 1fr); } .tier-label { font-size: .8rem; } }
 nav button { padding-left: 8px; padding-right: 8px; }
+
+.tier-tabs { display: flex; gap: 6px; }
+.tier-tabs button { background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); padding: 7px 16px; border-radius: 6px; font-weight: 700; }
+.tier-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tier-row.unplaced .tier-label { background: #3a4a62; color: #dbe6f5; font-size: .95rem; }
+.tier-add { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.tier-add input { flex: 1 1 240px; }
+.tier-card[draggable="false"] { cursor: default; }
+form.tier-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+form.tier-add input { flex: 1 1 240px; width: auto; }
+form.tier-add select, form.tier-add button { width: auto; flex: 0 0 auto; }
+.tier-bar .ghost { width: auto; }
