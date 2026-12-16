@@ -8,6 +8,7 @@ const COLORS = { 1: "#ff5d6c", 2: "#ff9d4d", 3: "#f0c15a", 4: "#7ed67e", 5: "#5c
 export function initTiers(ctx) {
   const { sb, $, el, clean, key } = ctx;
   let picks = [], log = [], missing = false, fmt = "", dragged = null;
+  let showLow = false; try { showLow = localStorage.getItem("gc-tier-bajos") === "1"; } catch (e) {}
 
   async function load() {
     const r = await Promise.all([
@@ -61,13 +62,18 @@ export function initTiers(ctx) {
     sel.value = fmt; sel.addEventListener("change", () => { fmt = sel.value; render(); });
     bar.appendChild(sel);
     bar.appendChild(el("span", "note", "Los tiers salen de las victorias: Tier 1 desde el 80% de las del mazo que más ganó, Tier 2 desde el 60%, Tier 3 desde el 40%, Tier 4 desde el 20% y el resto Tier 5."));
+    const lowBtn = el("button", "ghost"); lowBtn.type = "button"; bar.appendChild(lowBtn);
     box.appendChild(bar);
 
     const decks = ctx.decksFor(fmt), max = Math.max(0, ...Array.from(decks.values()).map((d) => d.w));
     if (!decks.size) { box.appendChild(el("p", "note", "Todavía no hay mazos anotados en este formato.")); return; }
     const rows = { 1: [], 2: [], 3: [], 4: [], 5: [] };
     decks.forEach((d, k) => { const p = find(k); rows[p ? p.tier : auto(d, max)].push([d, k]); });
+    const lowN = rows[4].length + rows[5].length;
+    lowBtn.textContent = (showLow ? "Ocultar" : "Mostrar") + " Tier 4 y 5 (" + lowN + ")";
+    lowBtn.addEventListener("click", () => { showLow = !showLow; try { localStorage.setItem("gc-tier-bajos", showLow ? "1" : "0"); } catch (e) {} render(); });
     [1, 2, 3, 4, 5].forEach((t) => {
+      if (t >= 4 && !showLow) return;
       const row = el("div", "tier-row"), label = el("div", "tier-label", NAMES[t]);
       label.style.background = COLORS[t]; row.appendChild(label);
       const body = el("div", "tier-body");

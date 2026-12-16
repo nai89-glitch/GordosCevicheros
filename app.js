@@ -2,7 +2,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { initBuilder } from "./builder.js?v=17";
 import { initTorneos } from "./torneos.js?v=2";
 import { initLogros } from "./logros.js?v=1";
-import { initTiers } from "./tiers.js?v=1";
+import { initTiers } from "./tiers.js?v=2";
 
 /* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
 const SUPABASE_URL = "https://oskbyasvqhqvcktnuboa.supabase.co";        // Supabase > Project Settings > API > Project URL
