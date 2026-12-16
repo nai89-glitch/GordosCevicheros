@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
 <div class="topbar">
@@ -17,6 +17,7 @@
       <button type="button" data-view="cup">Torneos</button>
       <button type="button" data-view="tiers">Tier list</button>
       <button type="button" data-view="builder">Deck builder</button>
+      <button type="button" data-view="banlist">Banlist</button>
       <button type="button" data-view="history">Historial</button>
       <button type="button" data-view="profile">Perfil</button>
       <button type="button" data-view="decks">Mazos</button>
@@ -154,6 +155,10 @@
         <p class="status" id="tStatus" role="status"></p>
       </div>
       <div id="t-list"></div>
+    </section>
+
+    <section class="view" id="view-banlist" hidden>
+      <div class="panel"><h2>Banlist propia</h2><div id="bl-root"></div></div>
     </section>
 
     <section class="view" id="view-builder" hidden>
@@ -394,6 +399,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=31"></script>
+<script type="module" src="app.js?v=32"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@ import { initTorneos } from "./torneos.js?v=2";
 import { initLogros } from "./logros.js?v=1";
 import { initTiers } from "./tiers.js?v=4";
 import { initAdmin } from "./admin.js?v=1";
+import { initBanlist } from "./banlist.js?v=1";
 
 /* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
 const SUPABASE_URL = "https://oskbyasvqhqvcktnuboa.supabase.co";        // Supabase > Project Settings > API > Project URL
@@ -1789,8 +1790,11 @@ const tiers = sb ? initTiers({ can: (p) => can(p), sb: sb, $: $, el: el, clean: 
 const admin = sb ? initAdmin({ sb: sb, $: $, el: el, me: () => me, profileName: profileName, face: (id, n) => faceOf(id, n), reload: load }) : null;
 const can = (perm) => !admin || admin.can(perm);
 const logros = sb ? initLogros({ sb: sb, $: $, el: el, clean: clean, key: key, norm: norm, me: () => me, profiles: () => profiles, duels: () => duels, cups: () => torneos.results(), banner: banner, reload: load }) : null;
-const builder = sb ? initBuilder({ sb: sb, $: $, el: el, norm: norm, clean: clean, cardImage: cardImage, parseDeck: parseDeck, profileName: profileName, me: () => me }) : null;
+const builder = sb ? initBuilder({ openBanlist: (id) => { document.querySelector("nav button[data-view=banlist]").click(); if (banlist) banlist.open(id); }, sb: sb, $: $, el: el, norm: norm, clean: clean, cardImage: cardImage, parseDeck: parseDeck, profileName: profileName, me: () => me }) : null;
 document.querySelector("nav button[data-view=builder]").addEventListener("click", () => { if (builder) builder.open(); });
+const banlist = sb && builder ? initBanlist({ sb: sb, $: $, el: el, norm: norm, clean: clean, can: (p) => can(p), me: () => me, profileName: profileName, lab: () => builder.lab,
+  goBuilder: async (id) => { document.querySelector("nav button[data-view=builder]").click(); await builder.open(); await builder.lab.use(id); window.scrollTo(0, 0); } }) : null;
+document.querySelector("nav button[data-view=banlist]").addEventListener("click", () => { if (banlist) banlist.open(); });
 document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => { document.querySelector("nav button[data-view=" + b.dataset.go + "]").click(); window.scrollTo(0, 0); }));
 $("#profileSel").addEventListener("change", (e) => { profileIdent = e.target.value; remember("gc-perfil", profileIdent); renderAll(); });
 

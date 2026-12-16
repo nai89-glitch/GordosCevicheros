@@ -114,7 +114,7 @@ function limitOf(id, r) {
   if (r.mode === "genesys") return c.noGenesys ? 0 : 3;
   const v = (r.cards || {})[H.norm(c.name)];
   if (r.mode === "trinity") return v === 0 ? 0 : v === "s" || v === "c" ? 1 : 3;
-  if (r.mode === "points") return 3;
+  if (r.mode === "points") { const m = (r.max || {})[H.norm(c.name)]; return m === undefined ? 3 : m; }
   return v === undefined ? 3 : v;
 }
 function pointsOf(id, r) {
@@ -124,7 +124,14 @@ function pointsOf(id, r) {
     if (points) return points.rules.cards[name] || 0;
     return pts.get(id) || recent.get(name) || 0;
   }
-  if (r.mode === "points") return (r.cards || {})[H.norm(nameOf(id))] || 0;
+  if (r.mode === "points") {
+    const own = (r.cards || {})[H.norm(nameOf(id))], c = cards.get(id);
+    if (own !== undefined) return own;
+    // Los Link y los Pendulum sin puntos propios usan el valor por defecto de la lista.
+    if (c && /Link/i.test(c.type)) return r.defLink || 0;
+    if (c && /Pendulum/i.test(c.type)) return r.defPend || 0;
+    return 0;
+  }
   return 0;
 }
 function check() {
@@ -637,7 +644,10 @@ export function initBuilder(helpers) {
   $("#bImport").addEventListener("click", () => doImport($("#bImportText").value.trim()));
   $("#bFile").addEventListener("change", async (e) => { if (e.target.files[0]) { await doImport(await e.target.files[0].text()); e.target.value = ""; } });
   $("#bNewList").addEventListener("click", () => openList(null));
-  $("#bEditList").addEventListener("click", () => openList(lists.find((l) => l.id === deck.format)));
+  $("#bEditList").addEventListener("click", () => {
+    const l = lists.find((x) => x.id === deck.format);
+    if (l && l.rules.mode === "points" && H.openBanlist) H.openBanlist(l.id); else openList(l);
+  });
   $("#lMode").addEventListener("change", () => { if ($("#lMode").value === "trinity") $("#lMin").value = 30; listFields(); });
   $("#lClose").addEventListener("click", () => $("#listDlg").close());
   $("#lForm").addEventListener("submit", saveList);
@@ -662,6 +672,31 @@ export function initBuilder(helpers) {
       await refresh();
       await load(d);
       say(d.owner === H.me().id ? "Editando tu mazo." : "Es una copia: al guardar queda como tuyo.", "ok");
+    },
+    /* Lo que usa la seccion Banlist: la base de cartas y los puntos oficiales. */
+    lab: {
+      ready: () => loadBase(),
+      find(q, n) {
+        const k = H.norm(q); if (!k) return [];
+        const hit = all.filter((x) => H.norm(x.n).includes(k));
+        hit.sort((a, b) => (H.norm(b.n).startsWith(k) ? 1 : 0) - (H.norm(a.n).startsWith(k) ? 1 : 0) || a.n.length - b.n.length);
+        return hit.slice(0, n || 10).map((x) => ({ name: x.n, type: x.t, id: x.i[0] }));
+      },
+      info(name) { const k = H.norm(name); const x = all.find((y) => H.norm(y.n) === k); return x ? { name: x.n, type: x.t, ids: x.i } : null; },
+      official() {
+        const out = new Map(), byNorm = new Map(all.map((x) => [H.norm(x.n), x.n]));
+        if (points) Object.keys(points.rules.cards).forEach((n) => out.set(n, { name: byNorm.get(n) || n, pts: points.rules.cards[n] }));
+        else {
+          all.forEach((x) => { if (x.g !== undefined && x.g !== null && Number(x.g) > 0) out.set(H.norm(x.n), { name: x.n, pts: Number(x.g) }); });
+          recent.forEach((p, n) => { if (!out.has(n)) out.set(n, { name: byNorm.get(n) || n, pts: p }); });
+        }
+        return out;
+      },
+      special(kind) { return all.filter((x) => (kind === "link" ? /Link/i : /Pendulum/i).test(x.t)).map((x) => ({ name: x.n, ids: x.i })); },
+      async use(id) {
+        await refresh();
+        deck.format = id; $("#bFormat").value = id; $("#bFormat").dispatchEvent(new Event("change"));
+      }
     },
     saved: () => sb.from("saved_decks").select("*").order("name", { ascending: true }).limit(300)
   };
