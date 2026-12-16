@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="style.css?v=31">
 </head>
 <body>
 <div class="topbar">
@@ -13,17 +13,19 @@
     <h1>Gordos <span>Cevicheros</span></h1>
     <nav aria-label="Secciones" id="menu" hidden>
       <button type="button" data-view="general">General</button>
-      <button type="button" data-view="new">Nuevo duelo</button>
+      <button type="button" class="need-duels" data-view="new">Nuevo duelo</button>
       <button type="button" data-view="cup">Torneos</button>
       <button type="button" data-view="tiers">Tier list</button>
       <button type="button" data-view="builder">Deck builder</button>
       <button type="button" data-view="history">Historial</button>
       <button type="button" data-view="profile">Perfil</button>
       <button type="button" data-view="decks">Mazos</button>
+      <button type="button" data-view="admin" hidden>Admin</button>
     </nav>
     <div class="userbox" id="userbox" hidden>
       <img class="avatar" id="myAvatar" alt="" hidden>
       <span class="uname" id="myName"></span>
+      <button type="button" class="rolebadge" id="myRole" hidden></button>
       <button class="small" id="logout" type="button">Salir</button>
     </div>
   </header>
@@ -38,6 +40,7 @@
     <button class="discord" id="loginBtn" type="button">Entrar con Discord</button>
   </section>
 
+  <section class="panel" id="blockedMsg" hidden><h2>Sin acceso</h2><p>Tu cuenta todavía no tiene acceso a la página. Hablá con un admin para que te habilite.</p></section>
   <main id="app" hidden>
 
     <section class="view" id="view-general">
@@ -129,6 +132,10 @@
       </div>
     </section>
 
+    <section class="view" id="view-admin" hidden>
+      <div class="panel"><h2>Admin</h2><div id="a-admin"></div></div>
+    </section>
+
     <section class="view" id="view-tiers" hidden>
       <div class="panel"><h2>Tier list</h2><div id="t-tiers"></div></div>
     </section>
@@ -136,7 +143,7 @@
     <section class="view" id="view-cup" hidden>
       <div class="panel">
         <h2>Torneos</h2>
-        <form id="tForm" class="tform" autocomplete="off">
+        <form id="tForm" class="tform need-torneos" autocomplete="off">
           <label class="f" for="tName">Nombre<input type="text" id="tName" maxlength="40" placeholder="Ej: Copa Cevichera"></label>
           <label class="f" for="tMode">Tipo
             <select id="tMode"><option value="league">Liga: todos contra todos, por puntos</option><option value="bracket">Llaves al azar: el que pierde queda afuera</option></select>
@@ -153,7 +160,7 @@
       <div class="dbbar">
         <select id="bSaved" aria-label="Mazos guardados"></select>
         <input type="text" id="bName" maxlength="40" aria-label="Nombre del mazo" placeholder="Nombre del mazo">
-        <button type="button" class="solid" id="bSave">Guardar</button>
+        <button type="button" class="solid need-decks" id="bSave">Guardar</button>
         <button type="button" id="bNew">Nuevo</button>
         <button type="button" id="bImportToggle">Importar</button>
         <button type="button" id="bCopy">Copiar Omega</button>
@@ -174,7 +181,7 @@
           <div class="seg2"><input type="text" id="bSearch" placeholder="Buscar cartas (en inglés)…" aria-label="Buscar cartas">
             <button type="button" id="bTo-main" class="on">Main</button><button type="button" id="bTo-side">Side</button></div>
           <div class="dbformats" id="bFormats"><button type="button" data-f="tcg">TCG</button><button type="button" data-f="ocg">OCG</button><button type="button" data-f="genesys">Genesys</button><button type="button" data-f="trinity">Trinity</button></div>
-          <div class="dblists"><select id="bFormat" aria-label="Formato o lista"></select><button type="button" class="small" id="bNewList">Nueva lista</button><button type="button" class="small" id="bEditList" hidden>Editar</button></div>
+          <div class="dblists"><select id="bFormat" aria-label="Formato o lista"></select><button type="button" class="small need-banlists" id="bNewList">Nueva lista</button><button type="button" class="small" id="bEditList" hidden>Editar</button></div>
           <div id="bPoints" hidden>
             <p class="note" id="bPointsText"></p>
             <details class="bar"><summary>Actualizar la lista de puntos</summary>
@@ -234,7 +241,7 @@
       </div>
       <div class="panel" id="p-savedPanel">
         <h2>Mazos subidos</h2>
-        <details id="upBox" class="bar" hidden><summary>Subir un mazo</summary>
+        <details id="upBox" class="bar need-decks" hidden><summary>Subir un mazo</summary>
           <form id="upForm">
             <label class="f" for="upName">Nombre del mazo<input type="text" id="upName" maxlength="40"></label>
             <label class="f" for="upFile">Archivo .ydk<input type="file" id="upFile" accept=".ydk,.txt"></label>
@@ -252,7 +259,7 @@
       <div class="actions"><button type="button" class="small" id="backup">Descargar respaldo</button><span class="note">Copia de duelos, mazos y listas. Conviene bajarla una vez al mes.</span></div>
       <details class="panel logros">
         <summary><b>🏅 Logros</b> <span class="note" id="p-badgeCount"></span></summary>
-        <details id="acBox" class="bar"><summary>Inventar un logro</summary>
+        <details id="acBox" class="bar need-logros"><summary>Inventar un logro</summary>
           <form id="acForm" autocomplete="off">
             <div class="acgrid">
               <label class="f" for="acName">Nombre<input type="text" id="acName" maxlength="40" placeholder="Ej: Ken referencia"></label>
@@ -387,6 +394,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=30"></script>
+<script type="module" src="app.js?v=31"></script>
 </body>
 </html>

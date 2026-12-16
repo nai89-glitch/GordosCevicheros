@@ -190,8 +190,8 @@ header h1 { font-size: 1.5rem; }
 .userbox { margin-left: 0; }
 nav { justify-content: safe center; }
 @media (min-width: 1100px) {
-  header { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); column-gap: 16px; }
-  header nav { grid-column: 2; grid-row: 1; order: 0; width: auto; }
+  header { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; column-gap: 16px; }
+  header nav { grid-column: 2; grid-row: 1; order: 0; width: auto; min-width: 0; }
   header h1 { grid-column: 1; grid-row: 1; justify-self: start; }
   header .userbox { grid-column: 3; grid-row: 1; justify-self: end; }
   header h1 { font-size: 1.35rem; }
@@ -480,3 +480,25 @@ form.tier-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; m
 form.tier-add input { flex: 1 1 240px; width: auto; }
 form.tier-add select, form.tier-add button { width: auto; flex: 0 0 auto; }
 .tier-bar .ghost { width: auto; }
+
+/* ---------- roles y permisos ---------- */
+body.no-duels .need-duels, body.no-decks .need-decks, body.no-banlists .need-banlists,
+body.no-torneos .need-torneos, body.no-tiers .need-tiers, body.no-logros .need-logros { display: none !important; }
+.rolebadge { border: 0; cursor: default; font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; padding: 3px 8px; border-radius: 999px; background: var(--accent); color: #fff; }
+.adm-top { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; margin-bottom: 6px; }
+.adm-list { display: grid; gap: 10px; margin: 12px 0; }
+.adm-row { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.adm-who { display: flex; align-items: center; gap: 10px; }
+.adm-who b { font-family: var(--font-display); text-transform: uppercase; letter-spacing: .03em; }
+.adm-you { font-size: .7rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.adm-row select { max-width: 220px; }
+.adm-help { font-size: .8rem; color: var(--muted); }
+.adm-perms { display: grid; gap: 6px 14px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.adm-perm { display: flex; gap: 8px; align-items: center; font-size: .9rem; }
+.adm-perm input { width: auto; }
+.adm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.adm-foot .status { margin: 0; min-height: 0; }
+nav button[data-view=admin] { display: none; }
+.rolebadge:not(:disabled) { cursor: pointer; }
+.rolebadge:not(:disabled):hover { background: var(--accent-text); color: #06223b; }
+@media (min-width: 1100px) and (max-width: 1320px) { header h1 { font-size: 1.35rem; } header nav button { padding-left: 5px; padding-right: 5px; font-size: .86rem; letter-spacing: .02em; } .rolebadge { padding: 2px 6px; } }

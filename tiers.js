@@ -33,7 +33,7 @@ export function initTiers(ctx) {
 
   function tile(d, k, tier, max) {
     const manual = mode === "manual", pick = manual ? find(k) : null, card = el("div", "tier-card");
-    card.draggable = manual;
+    const edit = manual && ctx.can("tiers"); card.draggable = edit;
     card.addEventListener("dragstart", (e) => { dragged = { d: d, k: k }; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", d.name); } catch (x) {} });
     card.addEventListener("dragend", () => { dragged = null; });
     const face = el("div", "art"); ctx.paintArt(face, d); card.appendChild(face);
@@ -42,11 +42,13 @@ export function initTiers(ctx) {
     info.appendChild(el("span", null, d.w + (d.w === 1 ? " victoria" : " victorias") + " · " + d.n + (d.n === 1 ? " jugado" : " jugados") + " · " + (d.n ? Math.round((d.w / d.n) * 100) : 0) + "%"));
     if (manual) {
       if (pick) info.appendChild(el("span", "tedit", "✎ " + NAMES[pick.tier] + " por " + who(pick.edited_by) + " · " + day(pick.edited_at)));
+      if (edit) {
       const sel = el("select"); sel.setAttribute("aria-label", "Mover " + d.name + " de tier");
       [["", "Sin ubicar"]].concat([1, 2, 3, 4, 5].map((t) => [String(t), NAMES[t]])).forEach(([v, label]) => { const o = el("option", null, label); o.value = v; sel.appendChild(o); });
       sel.value = pick ? String(pick.tier) : "";
       sel.addEventListener("change", () => move(d, k, sel.value ? Number(sel.value) : null));
       info.appendChild(sel);
+      }
     }
     card.appendChild(info);
     ctx.loadArt(d);
@@ -60,7 +62,7 @@ export function initTiers(ctx) {
     if (missing) { box.appendChild(el("p", "note", "Falta correr tiers.sql en Supabase.")); return; }
     const formats = ctx.formats();
     if (!formats.has(fmt)) fmt = "";
-    const manual = mode === "manual";
+    const manual = mode === "manual", edit = manual && ctx.can("tiers");
     const bar = el("div", "tier-bar");
     const tabs = el("div", "tier-tabs");
     [["auto", "Automática"], ["manual", "Manual"]].forEach(([m, label]) => {
@@ -73,7 +75,8 @@ export function initTiers(ctx) {
     [["", "Todos los formatos"]].concat(Array.from(formats)).forEach(([v, label]) => { const o = el("option", null, label); o.value = v; sel.appendChild(o); });
     sel.value = fmt; sel.addEventListener("change", () => { fmt = sel.value; render(); });
     bar.appendChild(sel);
-    bar.appendChild(el("span", "note", manual
+    bar.appendChild(el("span", "note", manual && !edit ? "Esta lista la arman los demás: con tu cuenta podés verla pero no moverla."
+      : manual
       ? "Esta la armamos entre todos: arrastrá un mazo a un tier o usá el selector de su ficha. Queda anotado quién lo movió."
       : "Esta sale sola de las victorias: Tier 1 desde el 80% de las del mazo que más ganó, Tier 2 desde el 60%, Tier 3 desde el 40%, Tier 4 desde el 20% y el resto Tier 5."));
     const lowBtn = el("button", "ghost"); lowBtn.type = "button"; bar.appendChild(lowBtn);
@@ -94,7 +97,7 @@ export function initTiers(ctx) {
       const body = el("div", "tier-body");
       rows[t].sort((a, b) => b[0].w - a[0].w || b[0].n - a[0].n).forEach(([d, k]) => body.appendChild(tile(d, k, t, max)));
       if (!rows[t].length) body.appendChild(el("span", "note", t ? "Sin mazos" : "Todos los mazos ya están ubicados"));
-      if (manual) {
+      if (edit) {
         body.addEventListener("dragover", (e) => { if (dragged) { e.preventDefault(); body.classList.add("over"); } });
         body.addEventListener("dragleave", () => body.classList.remove("over"));
         body.addEventListener("drop", (e) => { e.preventDefault(); body.classList.remove("over"); if (dragged) move(dragged.d, dragged.k, t || null); });
@@ -102,7 +105,7 @@ export function initTiers(ctx) {
       row.appendChild(body); box.appendChild(row);
     });
 
-    if (manual) {
+    if (edit) {
       const add = el("form", "tier-add");
       const inp = el("input"); inp.type = "text"; inp.placeholder = "Agregar un mazo que no está en las estadísticas"; inp.maxLength = 60; add.appendChild(inp);
       const ts = el("select"); [1, 2, 3, 4, 5].forEach((t) => { const o = el("option", null, NAMES[t]); o.value = String(t); ts.appendChild(o); }); add.appendChild(ts);

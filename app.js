@@ -2,7 +2,8 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { initBuilder } from "./builder.js?v=17";
 import { initTorneos } from "./torneos.js?v=2";
 import { initLogros } from "./logros.js?v=1";
-import { initTiers } from "./tiers.js?v=3";
+import { initTiers } from "./tiers.js?v=4";
+import { initAdmin } from "./admin.js?v=1";
 
 /* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
 const SUPABASE_URL = "https://oskbyasvqhqvcktnuboa.supabase.co";        // Supabase > Project Settings > API > Project URL
@@ -32,7 +33,10 @@ const recall = (k) => { try { return localStorage.getItem(k); } catch (e) { retu
 let view = recall("gc-vista") || "general", profileIdent = recall("gc-perfil"), armed = null, armTimer = null, prefilled = false, reopened = false;
 if (!document.getElementById("view-" + view)) view = "general";
 
-function banner(msg) { const b = $("#banner"); b.textContent = msg || ""; b.hidden = !msg; }
+function banner(msg) {
+  if (msg && /row-level security|No tenés permiso/.test(msg)) msg = "No tenés permiso para hacer eso con tu cuenta. Pedile a un admin que te lo habilite.";
+  const b = $("#banner"); b.textContent = msg || ""; b.hidden = !msg;
+}
 function setStatus(msg, kind) { const s = $("#status"); s.textContent = msg || ""; s.className = "status" + (kind ? " " + kind : ""); }
 function pageUrl() { return location.href.split("#")[0]; }
 
@@ -493,7 +497,7 @@ function duelItem(d) {
   const cb = el("button", "small" + (mine ? " on" : ""), mine ? "Quitar mi confirmación" : "Confirmar (lo vi)"); cb.type = "button";
   cb.addEventListener("click", () => toggleConfirm(d.id, mine, cb));
   tools.appendChild(cb);
-  if (me && (d.created_by === me.id || (d.duel_players || []).some((p) => p.user_id === me.id))) {
+  if (me && can("duels") && (d.created_by === me.id || (d.duel_players || []).some((p) => p.user_id === me.id))) {
     const ed = el("button", "small", "✎ Editar"); ed.type = "button";
     ed.addEventListener("click", () => openEdit(d));
     tools.appendChild(ed);
@@ -716,7 +720,7 @@ function deckButtons(d, editing) {
   (d.duel_players || []).forEach((p) => {
     const name = (p.user_id && profileName(p.user_id)) || p.player_name, n = cardCount(p.deck_list);
     const label = editing ? "✎ Mazo de " + name + (p.deck ? ": " + p.deck : "") : n ? "Ver mazo de " + name + " (" + n + ")" : "+ Mazo de " + name;
-    const b = el("button", "small", label); b.type = "button";
+    const b = el("button", "small" + (editing || !n ? " need-duels" : ""), label); b.type = "button";
     b.addEventListener("click", () => openDeck(p, name, editing));
     box.appendChild(b);
   });
@@ -876,15 +880,15 @@ function roomCard(d) {
     const mine = me && d.created_by === me.id;
     const plays = me && (d.duel_players || []).some((p) => p.user_id === me.id);
     const tools = el("div", "tools");
-    if (mine || plays) {
+    if ((mine || plays) && can("duels")) {
       [["a", "Ganó " + sideNames(d, "a")], ["b", "Ganó " + sideNames(d, "b")], ["draw", "Empate"], ["void", "Se crasheó (inválida)"]].forEach((x) => {
         tools.appendChild(confirmButton(d.id + x[0], x[1], () => finishDuel(d, x[0])));
       });
-    } else tools.appendChild(el("span", "meta", "El resultado lo pone quien juega o quien creó la sala."));
-    if (mine) tools.appendChild(confirmButton(d.id + "x", "Cancelar sala", () => removeDuel(d.id)));
+    } else tools.appendChild(el("span", "meta", can("duels") ? "El resultado lo pone quien juega o quien creó la sala." : "Tu cuenta no puede poner resultados."));
+    if (mine && can("duels")) tools.appendChild(confirmButton(d.id + "x", "Cancelar sala", () => removeDuel(d.id)));
     room.appendChild(deckButtons(d, true));
     room.appendChild(tools);
-    if (mine || plays) {
+    if ((mine || plays) && can("duels")) {
       // Perder por tiempo: gana el otro lado y queda anotado quien fue.
       const clock = el("div", "tools clock");
       clock.appendChild(el("span", "meta", "¿Se quedó sin tiempo?"));
@@ -1177,9 +1181,9 @@ function drawMd() {
       bar.appendChild(mdButton(md.pick ? "Cancelar portada" : "★ Elegir portada", md.pick ? "small solid" : "small", () => {
         md.pick = !md.pick; mdSay(md.pick ? "Tocá la carta que querés como portada." : ""); drawMd();
       }));
-      bar.appendChild(mdButton("✎ Editar", "small", () => { md.edit = true; mdSay("Arrastrá las cartas para acomodarlas. Tocá una para ver más opciones."); drawMd(); }));
+      bar.appendChild(mdButton("✎ Editar", "small need-decks", () => { md.edit = true; mdSay("Arrastrá las cartas para acomodarlas. Tocá una para ver más opciones."); drawMd(); }));
       let sure = false;
-      bar.appendChild(mdButton("Borrar mazo", "small", async (b) => {
+      bar.appendChild(mdButton("Borrar mazo", "small need-decks", async (b) => {
         if (!sure) { sure = true; b.textContent = "¿Seguro? Tocá de nuevo"; setTimeout(() => { sure = false; b.textContent = "Borrar mazo"; }, 4000); return; }
         const r = await sb.from("saved_decks").delete().eq("id", d.id);
         if (r.error) return mdSay("No se pudo borrar: " + r.error.message, "err");
@@ -1480,6 +1484,18 @@ async function allDuels() {
     if ((r.data || []).length < 1000) return { data: out, error: null };
   }
 }
+/* Muestra u oculta cosas segun el rol. Lo que importa de verdad lo controla Supabase (admin.sql). */
+function applyPerms() {
+  ["duels", "decks", "banlists", "torneos", "tiers", "logros"].forEach((p) => document.body.classList.toggle("no-" + p, !can(p)));
+  const role = admin && !admin.missing() ? admin.role() : "jugador";
+  const rb = $("#myRole"); rb.textContent = role === "jugador" ? "" : ({ admin: "Admin ⚙", espectador: "Espectador", bloqueado: "Bloqueado" }[role] || ""); rb.hidden = role === "jugador"; rb.disabled = role !== "admin"; rb.title = role === "admin" ? "Abrir el panel de administración" : "";
+  const isA = !!admin && admin.isAdmin();
+  if (!isA && !$("#view-admin").hidden) document.querySelector("nav button[data-view=general]").click();
+  if (!can("duels") && !$("#view-new").hidden) document.querySelector("nav button[data-view=general]").click();
+  const blocked = role === "bloqueado";
+  $("#blockedMsg").hidden = !blocked; $("#app").hidden = blocked || !session; $("#menu").hidden = blocked || !session;
+}
+
 async function load() {
   if (!sb || !session) return;
   const res = await Promise.all([
@@ -1489,7 +1505,8 @@ async function load() {
     sb.from("saved_decks").select("*").order("created_at", { ascending: false }).limit(500),
     torneos.load(),
     logros.load(),
-    tiers.load()
+    tiers.load(),
+    admin.load()
   ]);
   const err = res[0].error || res[1].error || res[2].error;
   if (err) { banner("No se pudieron leer los datos: " + err.message + ". Revisá que corriste el archivo setup.sql."); return; }
@@ -1499,7 +1516,9 @@ async function load() {
   rooms = all.filter((d) => d.winner === "pending"); duels = all.filter((d) => d.winner !== "pending" && d.winner !== "void");
   voided = all.filter((d) => d.winner === "void");      // no cuentan en las estadisticas
   votes = res[2].data || [];
+  applyPerms();
   renderAll();
+  admin.render();
 }
 
 async function toggleConfirm(duelId, mine, btn) {
@@ -1764,9 +1783,11 @@ function show(v) {
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
 const torneos = sb ? initTorneos({ sb: sb, $: $, el: el, clean: clean, key: key, me: () => me, profiles: () => profiles, profileName: profileName, faceOf: faceOf, roomCard: roomCard, combo: combo, banner: banner, reload: load }) : null;
-const tiers = sb ? initTiers({ sb: sb, $: $, el: el, clean: clean, key: key, profileName: profileName, banner: banner, reload: load, paintArt: paintArt, loadArt: loadArt,
+const tiers = sb ? initTiers({ can: (p) => can(p), sb: sb, $: $, el: el, clean: clean, key: key, profileName: profileName, banner: banner, reload: load, paintArt: paintArt, loadArt: loadArt,
   decksFor: (fk) => deckStats(compute(), fk),
   formats: () => { const f = new Map(); duels.forEach((d) => f.set(key(d.format || "sin formato"), clean(d.format) || "Sin formato")); return f; } }) : null;
+const admin = sb ? initAdmin({ sb: sb, $: $, el: el, me: () => me, profileName: profileName, face: (id, n) => faceOf(id, n), reload: load }) : null;
+const can = (perm) => !admin || admin.can(perm);
 const logros = sb ? initLogros({ sb: sb, $: $, el: el, clean: clean, key: key, norm: norm, me: () => me, profiles: () => profiles, duels: () => duels, cups: () => torneos.results(), banner: banner, reload: load }) : null;
 const builder = sb ? initBuilder({ sb: sb, $: $, el: el, norm: norm, clean: clean, cardImage: cardImage, parseDeck: parseDeck, profileName: profileName, me: () => me }) : null;
 document.querySelector("nav button[data-view=builder]").addEventListener("click", () => { if (builder) builder.open(); });
@@ -1797,6 +1818,7 @@ function showMyHeader() {
 $("#loginBtn").addEventListener("click", () => {
   sb.auth.signInWithOAuth({ provider: "discord", options: { redirectTo: pageUrl() } });
 });
+$("#myRole").addEventListener("click", () => { if (admin && admin.isAdmin()) { document.querySelector("nav button[data-view=admin]").click(); window.scrollTo(0, 0); } });
 $("#logout").addEventListener("click", async () => { await sb.auth.signOut(); });
 
 if (!configured) {
