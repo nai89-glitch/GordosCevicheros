@@ -553,3 +553,4 @@ label.filebtn:hover { background: var(--surface); }
 .md-problems { margin: 8px 0 0; padding-left: 18px; font-size: .85rem; color: #ffc9c9; }
 .dk-card i.bn { position: absolute; top: 2px; left: 2px; right: auto; bottom: auto; z-index: 2; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 11px; display: grid; place-items: center; background: #c0262c; color: #fff; border: 2px solid #f2d6d6; font: 800 .72rem/1 var(--font-body, inherit); font-style: normal; box-shadow: 0 2px 5px rgba(0,0,0,.5); }
 .dk-card i.bn.no { background: #4a0f14; border-color: #ff6b6b; }
+.dformat { font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-text); }
