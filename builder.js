@@ -5,7 +5,7 @@ const empty = () => ({ id: null, owner: null, name: "Mazo nuevo", format: "tcg",
 
 let H, sb, $, el;
 let deck = empty(), decks = [], lists = [], points = null, page = 0, target = "main", hand = [], rest = [];
-let all = [], allAt = 0, loading = null, sortDir = 1, infoMap = null, infoFor = null, idMap = null, idFor = null;
+let all = [], allAt = 0, loading = null, sortDir = 1, infoMap = null, infoFor = null, idMap = null, idFor = null, refreshedOnce = false;
 const cards = new Map();        // id -> datos de la carta
 const pts = new Map();          // id -> puntos Genesys segun la base
 
@@ -92,12 +92,13 @@ function loadBase(force) {
 }
 
 /* ---------- reglas de cada formato ---------- */
-function rule() {
-  if (deck.format === "tcg" || deck.format === "ocg") return { mode: "official", min: 40, list: deck.format };
-  if (deck.format === "genesys") return { mode: "genesys", min: 40, cap: 100 };
-  const own = lists.find((l) => l.id === deck.format);
+function rule(fmt) {
+  fmt = fmt || deck.format;
+  if (fmt === "tcg" || fmt === "ocg") return { mode: "official", min: 40, list: fmt };
+  if (fmt === "genesys") return { mode: "genesys", min: 40, cap: 100 };
+  const own = lists.find((l) => l.id === fmt);
   if (own) return Object.assign({ min: 40, cap: 100 }, own.rules, { own: true });
-  if (deck.format === "trinity") return { mode: "trinity", min: 30, cards: {} };
+  if (fmt === "trinity") return { mode: "trinity", min: 30, cards: {} };
   return { mode: "limits", min: 40, cards: {} };
 }
 const nameOf = (id) => (cards.has(id) ? cards.get(id).name : "Carta " + id);
@@ -134,12 +135,13 @@ function pointsOf(id, r) {
   }
   return 0;
 }
-function check() {
-  const r = rule(), out = [], all = [].concat(deck.main, deck.extra, deck.side), count = new Map();
-  if (deck.main.length < r.min) out.push("Faltan cartas en el Main: " + deck.main.length + " de " + r.min + ".");
-  if (deck.main.length > 60) out.push("El Main tiene más de 60 cartas.");
-  if (deck.extra.length > 15) out.push("El Extra tiene más de 15 cartas.");
-  if (deck.side.length > 15) out.push("El Side tiene más de 15 cartas.");
+function check(d, fmt) {
+  d = d || deck;
+  const r = rule(fmt), out = [], all = [].concat(d.main, d.extra, d.side), count = new Map();
+  if (d.main.length < r.min) out.push("Faltan cartas en el Main: " + d.main.length + " de " + r.min + ".");
+  if (d.main.length > 60) out.push("El Main tiene más de 60 cartas.");
+  if (d.extra.length > 15) out.push("El Extra tiene más de 15 cartas.");
+  if (d.side.length > 15) out.push("El Side tiene más de 15 cartas.");
   all.forEach((id) => { const k = nameOf(id); const e = count.get(k) || { n: 0, id: id }; e.n++; count.set(k, e); });
   count.forEach((e, name) => {
     const max = limitOf(e.id, r);
@@ -152,7 +154,7 @@ function check() {
     if (points > r.cap) out.push("Te pasaste de puntos: " + info + ".");
   }
   if (r.mode === "trinity") {
-    const bonus = Math.max(0, Math.floor((deck.main.length - 30) / 5));
+    const bonus = Math.max(0, Math.floor((d.main.length - 30) / 5));
     let used = 0, co = 0;
     count.forEach((e, name) => {
       const v = (r.cards || {})[H.norm(name)];
@@ -698,6 +700,11 @@ export function initBuilder(helpers) {
         }
         return out;
       },
+      async ensure() { if (!refreshedOnce) { await refresh(); refreshedOnce = true; } await loadBase(); },
+      async prepare(ids) { await byIds(Array.from(new Set(ids)).filter((id) => !cards.has(id))); },
+      formats() { return [["tcg", "TCG"], ["ocg", "OCG"], ["genesys", "Genesys"], ["trinity", "Trinity (sin lista)"]].concat(lists.map((l) => [l.id, l.name])); },
+      evaluate(d, fmt) { return check(d, fmt); },
+      badge(id, fmt) { return badgeFor(id, rule(fmt)); },
       tip(id, node, rules) { showTip(id, node, rules); },
       hideTip: hideTip,
       byId(id) { if (idFor !== all) { idMap = new Map(); all.forEach((x) => x.i.forEach((i) => idMap.set(i, x.n))); idFor = all; } return idMap.get(id) || null; },

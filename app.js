@@ -1192,6 +1192,7 @@ async function openMyDeck(d) {
   mdSay(""); $("#mdFound").textContent = ""; $("#mdSearch").value = "";
   drawMd();
   $("#mdDlg").showModal();
+  prepareMdRule(md);
   const current = md, need = Array.from(new Set([].concat(c.main, c.extra, c.side))).filter((id) => !cardInfo[id] || !cardInfo[id].kind);
   if (!need.length) return;
   try { await fetchCards(need); localStorage.setItem("gc-cartas", JSON.stringify(cardInfo)); } catch (e) {}
@@ -1200,6 +1201,7 @@ async function openMyDeck(d) {
   md.cards.extra = md.cards.extra.concat(md.cards.main.filter(isExtraCard));
   md.cards.main = md.cards.main.filter((id) => !isExtraCard(id));
   drawMd();
+  prepareMdRule(md);
 }
 function mdButton(label, cls, action) {
   const b = el("button", cls || "small", label); b.type = "button";
@@ -1237,7 +1239,37 @@ function drawMd() {
   drawMdCards();
   drawMdSelected();
 }
+/* Banlist del mazo: se elige al subirlo y se puede cambiar; marca lo que no cumple. */
+async function prepareMdRule(current) {
+  if (!builder) return;
+  try { await builder.lab.ensure(); await builder.lab.prepare([].concat(current.cards.main, current.cards.extra, current.cards.side)); } catch (e) { return; }
+  if (md !== current) return;
+  current.ruleReady = true; drawMdCards();
+}
+function paintMdRule() {
+  const box = $("#mdRule"); box.textContent = "";
+  box.hidden = !md.ruleReady;
+  if (!md.ruleReady) return;
+  const fmt = md.deck.format || "tcg";
+  const row = el("div", "md-rule-row"); row.appendChild(el("span", null, "Banlist:"));
+  const sel = el("select"); sel.setAttribute("aria-label", "Banlist del mazo");
+  builder.lab.formats().forEach(([v, t]) => { const o = el("option", null, t); o.value = v; sel.appendChild(o); });
+  sel.value = Array.from(sel.options).some((o) => o.value === fmt) ? fmt : "tcg";
+  sel.disabled = !mdOwner() || !can("decks");
+  sel.addEventListener("change", async () => {
+    const r = await sb.from("saved_decks").update({ format: sel.value }).eq("id", md.deck.id);
+    if (r.error) { mdSay("No se pudo cambiar la banlist: " + r.error.message, "err"); sel.value = fmt; return; }
+    md.deck = Object.assign({}, md.deck, { format: sel.value }); drawMdCards(); await load();
+  });
+  row.appendChild(sel);
+  const res = builder.lab.evaluate(md.cards, sel.value);
+  row.appendChild(el("b", res.problems.length ? "md-bad" : "md-ok", res.problems.length ? res.problems.length + (res.problems.length === 1 ? " problema" : " problemas") : "Cumple la lista ✓"));
+  if (res.info) row.appendChild(el("span", "meta", res.info));
+  box.appendChild(row);
+  if (res.problems.length) { const ul = el("ul", "md-problems"); res.problems.slice(0, 8).forEach((p) => ul.appendChild(el("li", null, p))); if (res.problems.length > 8) ul.appendChild(el("li", null, "…y " + (res.problems.length - 8) + " más.")); box.appendChild(ul); }
+}
 function drawMdCards() {
+  paintMdRule();
   const box = $("#mdCards"); box.textContent = "";
   MD_ZONES.forEach(([zone, title]) => {
     const ids = md.cards[zone];
@@ -1253,6 +1285,8 @@ function mdCard(zone, i, id) {
   const c = el("div", "dk-card", label); c.title = label; c.dataset.id = id;
   if (md.sel && md.sel.zone === zone && md.sel.i === i) c.classList.add("sel");
   if (md.cover === id && (md.edit || md.pick)) c.appendChild(el("i", null, "★"));
+  const bn = md.ruleReady && builder ? builder.lab.badge(id, md.deck.format || "tcg") : null;
+  if (bn !== null && bn !== undefined) c.appendChild(el("i", "bn" + (bn === "✕" ? " no" : ""), String(bn)));
   if (md.pick) {
     c.classList.add("pick"); c.tabIndex = 0; c.setAttribute("role", "button"); c.setAttribute("aria-label", "Usar " + label + " como portada");
     const use = async () => {
@@ -1433,6 +1467,15 @@ $("#upFile").addEventListener("change", async (e) => {
   $("#upText").value = (await f.text()).slice(0, 5000);
   if (!clean($("#upName").value)) $("#upName").value = f.name.replace(/\.(ydk|txt)$/i, "").slice(0, 40);
 });
+/* Las opciones de banlist salen del deck builder: TCG, OCG, Genesys, Trinity y las listas propias. */
+async function fillFormats(sel, value) {
+  if (!builder) return;
+  try { await builder.lab.ensure(); } catch (e) { return; }
+  const keep = value || sel.value || "tcg"; sel.textContent = "";
+  builder.lab.formats().forEach(([v, t]) => { const o = el("option", null, t); o.value = v; sel.appendChild(o); });
+  sel.value = Array.from(sel.options).some((o) => o.value === keep) ? keep : "tcg";
+}
+$("#upBox").addEventListener("toggle", () => { if ($("#upBox").open) fillFormats($("#upFormat")); });
 $("#upForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = clean($("#upName").value), text = $("#upText").value.trim();
@@ -1444,7 +1487,7 @@ $("#upForm").addEventListener("submit", async (e) => {
     try { await fetchCards(Array.from(new Set(list.main)).filter((id) => !cardInfo[id])); } catch (x) {}
     const isExtra = (id) => cardInfo[id] && cardInfo[id].extra;
     const cards = { main: list.main.filter((id) => !isExtra(id)), extra: list.extra.concat(list.main.filter(isExtra)), side: list.side };
-    const r = await sb.from("saved_decks").insert({ name: name, format: "tcg", cards: cards });
+    const r = await sb.from("saved_decks").insert({ name: name, format: $("#upFormat").value || "tcg", cards: cards });
     if (r.error) throw r.error;
     $("#upForm").reset(); $("#upBox").open = false; upMsg("Mazo subido.", "ok");
     await load();

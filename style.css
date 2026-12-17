@@ -544,3 +544,12 @@ input.bl-pts:focus { outline: 2px solid var(--accent-text); outline-offset: 1px;
 select.bl-max { width: 100%; padding: 4px 6px; font-size: .78rem; }
 label.filebtn { display: inline-block; cursor: pointer; padding: 5px 10px; font-size: .8rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: 3px; color: var(--fg); }
 label.filebtn:hover { background: var(--surface); }
+
+/* ---------- banlist de un mazo subido ---------- */
+.md-rule { margin: 8px 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+.md-rule-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.md-rule-row select { width: auto; max-width: 240px; }
+.md-ok { color: #6fdc8c; } .md-bad { color: #ff8a8a; }
+.md-problems { margin: 8px 0 0; padding-left: 18px; font-size: .85rem; color: #ffc9c9; }
+.dk-card i.bn { position: absolute; top: 2px; left: 2px; right: auto; bottom: auto; z-index: 2; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 11px; display: grid; place-items: center; background: #c0262c; color: #fff; border: 2px solid #f2d6d6; font: 800 .72rem/1 var(--font-body, inherit); font-style: normal; box-shadow: 0 2px 5px rgba(0,0,0,.5); }
+.dk-card i.bn.no { background: #4a0f14; border-color: #ff6b6b; }

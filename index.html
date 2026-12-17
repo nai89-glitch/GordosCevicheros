@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=33">
 </head>
 <body>
 <div class="topbar">
@@ -250,6 +250,7 @@
         <details id="upBox" class="bar need-decks" hidden><summary>Subir un mazo</summary>
           <form id="upForm">
             <label class="f" for="upName">Nombre del mazo<input type="text" id="upName" maxlength="40"></label>
+            <label class="f" for="upFormat">Banlist con la que se juega<select id="upFormat"></select></label>
             <label class="f" for="upFile">Archivo .ydk<input type="file" id="upFile" accept=".ydk,.txt"></label>
             <label class="f" for="upText">O pegá el código de Omega<textarea id="upText" rows="3"></textarea></label>
             <div class="actions"><button type="submit" class="solid">Subir</button></div>
@@ -310,6 +311,7 @@
       <div class="dk-cards" id="mdFound"></div>
     </details>
   </div>
+  <div id="mdRule" class="md-rule" hidden></div>
   <div id="mdCards"></div>
   <div id="mdSel" hidden></div>
 </dialog>
@@ -400,6 +402,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=33"></script>
+<script type="module" src="app.js?v=34"></script>
 </body>
 </html>
