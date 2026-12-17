@@ -298,6 +298,11 @@ export function initBanlist(ctx) {
     const t = el("div", "bl-card" + (v.max === 0 ? " banned" : ""));
     const art = el("div", "bl-art"); art.appendChild(el("span", "bl-nm", v.name));
     const info = lab().info(v.name); art.dataset.id = info ? String(info.ids[0]) : ""; look(art);
+    if (info) {
+      // Texto de la carta al pasar el mouse, igual que en el deck builder (con los puntos de ESTA lista).
+      t.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") lab().tip(info.ids[0], art, toRules()); });
+      t.addEventListener("pointerleave", () => lab().hideTip());
+    }
     t.appendChild(art);
     let pb;
     if (ed) { pb = el("input", "bl-pts"); pb.type = "number"; pb.min = "0"; pb.value = String(v.pts); pb.setAttribute("aria-label", "Puntos de " + v.name);

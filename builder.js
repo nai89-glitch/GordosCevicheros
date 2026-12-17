@@ -180,15 +180,15 @@ function statsLine(c) {
   if (c.def !== undefined && !c.link) parts.push("DEF " + (c.def < 0 ? "?" : c.def));
   return parts.join(" · ");
 }
-function statusLine(id) {
-  const r = rule(), max = limitOf(id, r);
+function statusLine(id, own) {
+  const r = own || rule(), max = limitOf(id, r);
   if (max === 0) return "Prohibida en este formato";
   const out = [];
   if (r.mode === "genesys" || r.mode === "points") out.push(pointsOf(id, r) + " puntos");
   if (max < 3) out.push("Máximo " + max);
   return out.join(" · ");
 }
-function showTip(id, node) {
+function showTip(id, node, own) {
   const c = cards.get(id);
   if (!c) return;
   if (!tip) { tip = el("div", "tip"); tip.setAttribute("role", "tooltip"); document.body.appendChild(tip); }
@@ -198,7 +198,7 @@ function showTip(id, node) {
   const body = el("div", "tip-body");
   const head = el("div", "tip-head"); head.appendChild(el("b", null, c.name)); head.appendChild(el("span", null, c.type)); body.appendChild(head);
   if (statsLine(c)) body.appendChild(el("div", "tip-stats", statsLine(c)));
-  if (statusLine(id)) body.appendChild(el("div", "tip-ban", statusLine(id)));
+  if (statusLine(id, own)) body.appendChild(el("div", "tip-ban", statusLine(id, own)));
   body.appendChild(el("p", null, c.desc));
   const used = decks.filter((d) => [].concat(d.cards.main, d.cards.extra, d.cards.side).some((x) => nameOf(x) === c.name || x === id)).slice(0, 3);
   if (used.length) body.appendChild(el("div", "tip-used", "Usada en: " + used.map((d) => d.name).join(", ")));
@@ -698,6 +698,8 @@ export function initBuilder(helpers) {
         }
         return out;
       },
+      tip(id, node, rules) { showTip(id, node, rules); },
+      hideTip: hideTip,
       byId(id) { if (idFor !== all) { idMap = new Map(); all.forEach((x) => x.i.forEach((i) => idMap.set(i, x.n))); idFor = all; } return idMap.get(id) || null; },
       special(kind) { return all.filter((x) => (kind === "link" ? /Link/i : /Pendulum/i).test(x.t)).map((x) => ({ name: x.n, ids: x.i })); },
       async use(id) {
