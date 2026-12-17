@@ -1156,6 +1156,16 @@ async function toBuilder(d) {
   show("builder"); window.scrollTo(0, 0);
   await builder.edit(d);
 }
+let fmtWarm = false;
+function fmtName(id) {
+  const base = { tcg: "TCG", ocg: "OCG", genesys: "Genesys", trinity: "Trinity" };
+  if (base[id]) return base[id];
+  const f = builder ? builder.lab.formats().find((x) => x[0] === id) : null;
+  if (f) return f[1];
+  // Las banlists propias recién se conocen cuando el deck builder las bajó: se pide una vez y se redibuja.
+  if (builder && !fmtWarm) { fmtWarm = true; builder.lab.ensure().then(() => renderUploaded()).catch(() => {}); }
+  return "Banlist propia";
+}
 function renderUploaded() {
   const box = $("#p-saved"); box.textContent = "";
   const owner = profileIdent && profileIdent.indexOf("u:") === 0 ? profileIdent.slice(2) : null;
@@ -1173,7 +1183,8 @@ function renderUploaded() {
     const first = d.cards.cover || d.cards.extra[0] || d.cards.main[0];
     cover.appendChild(el("span", "tname", d.name));
     if (first) coverArt(first, cover);
-    item.appendChild(cover);
+        item.appendChild(cover);
+    item.appendChild(el("div", "dformat", fmtName(d.format)));
     grid.appendChild(item);
   });
   box.appendChild(grid);
