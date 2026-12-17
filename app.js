@@ -44,7 +44,7 @@ function pageUrl() { return location.href.split("#")[0]; }
 /* ---------- estadísticas ---------- */
 function compute() {
   const pm = {}; profiles.forEach((p) => { pm[p.id] = p; });
-  const people = new Map(), decks = new Map(), formats = new Map(), pairs = new Map();
+  const people = new Map(), decks = new Map(), formats = new Map(), pairs = new Map(), combos = new Map();
   const idOf = (pl) => (pl.user_id ? "u:" + pl.user_id : "n:" + key(pl.player_name));
   const nameOf = (pl) => (pl.user_id && pm[pl.user_id] ? pm[pl.user_id].name : pl.player_name);
   duels.forEach((d) => {
@@ -76,10 +76,19 @@ function compute() {
         e.n++;
         if (d.winner === side) e.w++;
         pairs.set(pk, e);
+        // Combinacion de mazos: los dos mazos del lado, sin importar quien juega cual.
+        const mine = (d.duel_players || []).filter((pl) => pl.side === side).map((pl) => ({ k: key(pl.deck), n: clean(pl.deck) }));
+        if (mine.length === 2 && mine[0].k && mine[1].k) {
+          mine.sort((x, y) => (x.k < y.k ? -1 : 1));
+          const ck = fk + "|" + mine[0].k + "|" + mine[1].k;
+          const c = combos.get(ck) || { fk: fk, name: mine[0].n + " + " + mine[1].n, n: 0, w: 0, l: 0, d: 0 };
+          c.n++; c[d.winner === "draw" ? "d" : d.winner === side ? "w" : "l"]++;
+          combos.set(ck, c);
+        }
       });
     }
   });
-  return { people: people, decks: decks, formats: formats, pairs: pairs, pm: pm };
+  return { people: people, decks: decks, formats: formats, pairs: pairs, combos: combos, pm: pm };
 }
 
 function table(headers, rows) {
@@ -387,7 +396,7 @@ function renderGeneral(st) {
   const tiles = $("#g-tiles"); tiles.textContent = "";
   if (!duels.length) {
     tiles.appendChild(emptyMsg("Todavía no hay duelos", "Cuando se guarde el primero aparecen acá las estadísticas."));
-    ["#g-formats", "#g-rank", "#g-decks", "#g-pairs", "#g-time"].forEach((s) => { $(s).textContent = ""; });
+    ["#g-formats", "#g-rank", "#g-decks", "#g-pairs", "#g-time", "#g-combos"].forEach((s) => { $(s).textContent = ""; });
     return;
   }
   const t = el("div", "tiles");
@@ -424,10 +433,36 @@ function renderGeneral(st) {
 
   renderPie(st);
 
+  renderCombos(st);
   const pbox = $("#g-pairs"); pbox.textContent = "";
   const ps = Array.from(st.pairs.values()).sort((a, b) => (b.w - a.w) || (pct(b.w, b.n) - pct(a.w, a.n)) || (b.n - a.n)).slice(0, 8);
   if (!ps.length) pbox.appendChild(el("p", "note", "Todavía no hay duelos Tag."));
   else pbox.appendChild(table(["Pareja", "PJ", "G", "% G"], ps.map((d) => { const tr = el("tr"); tr.appendChild(cell(d.name, "name")); tr.appendChild(cell(d.n)); tr.appendChild(cell(d.w)); tr.appendChild(cell(pct(d.w, d.n) + "%")); return tr; })));
+}
+
+/* Que combinaciones de dos mazos ganaron mas en los duelos Tag. */
+let comboFmt = "";
+function renderCombos(st) {
+  const box = $("#g-combos"); box.textContent = "";
+  if (!st.combos.size) { box.appendChild(el("p", "note", "Todavía no hay duelos Tag con los dos mazos de cada lado anotados.")); return; }
+  const fm = Array.from(st.formats.entries()).filter(([k]) => Array.from(st.combos.values()).some((c) => c.fk === k));
+  if (fm.length > 1 || comboFmt) {
+    const sel = el("select"); sel.setAttribute("aria-label", "Formato");
+    [["", "Todos los formatos"]].concat(fm.map(([k, f]) => [k, f.name])).forEach(([v, t]) => { const o = el("option", null, t); o.value = v; sel.appendChild(o); });
+    sel.value = comboFmt; sel.addEventListener("change", () => { comboFmt = sel.value; renderCombos(st); });
+    box.appendChild(sel);
+  }
+  const all = new Map();
+  st.combos.forEach((c, k) => {
+    if (comboFmt && c.fk !== comboFmt) return;
+    const id = k.slice(k.indexOf("|") + 1), e = all.get(id) || { name: c.name, n: 0, w: 0, l: 0, d: 0 };
+    e.n += c.n; e.w += c.w; e.l += c.l; e.d += c.d; all.set(id, e);
+  });
+  const rows = Array.from(all.values()).sort((a, b) => (b.w - a.w) || (pct(b.w, b.n) - pct(a.w, a.n)) || (b.n - a.n)).slice(0, 12);
+  if (!rows.length) { box.appendChild(el("p", "note", "No hay combinaciones en este formato.")); return; }
+  box.appendChild(table(["Combinación de mazos", "PJ", "G", "P", "% G"], rows.map((d) => {
+    const tr = el("tr"); tr.appendChild(cell(d.name, "name")); tr.appendChild(cell(d.n)); tr.appendChild(cell(d.w)); tr.appendChild(cell(d.l)); tr.appendChild(cell(pct(d.w, d.n) + "%")); return tr;
+  })));
 }
 
 function sideLabel(d, side) {
