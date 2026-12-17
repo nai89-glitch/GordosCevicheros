@@ -4,7 +4,9 @@
 export function initBanlist(ctx) {
   const { sb, $, el, norm, clean } = ctx;
   const PAGE = 40;
-  let rows = [], cur = null, dirty = false, filter = "", sort = "pts", page = 0, busy = false;
+  let rows = [], cur = null, dirty = false, filter = "", sort = "pts", page = 0, busy = false, view = "cards";
+  try { view = localStorage.getItem("gc-bl-vista") === "list" ? "list" : "cards"; } catch (e) {}
+  const PAGE_CARDS = 30;
 
   const blank = () => ({ id: null, owner: null, name: "Mi banlist", cap: 100, min: 40, defLink: 0, defPend: 0, cards: new Map(), editor: null, edited: null });
   const lab = () => ctx.lab();
@@ -213,6 +215,13 @@ export function initBanlist(ctx) {
     const so = el("select"); [["pts", "Más puntos primero"], ["name", "Por nombre"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; so.appendChild(o); });
     so.value = sort; so.addEventListener("change", () => { sort = so.value; page = 0; drawTable(); });
     bar.appendChild(so);
+    const vw = el("div", "tier-tabs");
+    [["cards", "Cartas"], ["list", "Lista"]].forEach(([v, t]) => {
+      const x = el("button", v === view ? "on" : "", t); x.type = "button";
+      x.addEventListener("click", () => { view = v; try { localStorage.setItem("gc-bl-vista", v); } catch (e) {} page = 0; draw(); });
+      vw.appendChild(x);
+    });
+    bar.appendChild(vw);
     const cnt = el("span", "note"); cnt.id = "bl-count"; bar.appendChild(cnt);
     box.appendChild(bar);
     const tb = el("div", "bl-table"); tb.id = "bl-table"; box.appendChild(tb);
@@ -250,15 +259,48 @@ export function initBanlist(ctx) {
     c.textContent = cur.cards.size + " cartas en la lista";
   }
 
+  /* Las imagenes se piden cuando la carta entra en pantalla, asi no se bajan 30 de golpe. */
+  function lazyImages() {
+    const load = (box) => {
+      const id = Number(box.dataset.id); if (!id) return;
+      ctx.image(id).then((url) => { if (!url || !box.isConnected) return; const img = el("img"); img.alt = ""; img.src = url; img.onerror = () => img.remove(); box.appendChild(img); box.classList.add("has"); });
+    };
+    if (!("IntersectionObserver" in window)) return load;
+    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); load(e.target); } }), { rootMargin: "200px" });
+    return (box) => io.observe(box);
+  }
+  function cardTile(n, v, ed, look) {
+    const t = el("div", "bl-card" + (v.max === 0 ? " banned" : ""));
+    const art = el("div", "bl-art"); art.appendChild(el("span", "bl-nm", v.name));
+    const info = lab().info(v.name); art.dataset.id = info ? String(info.ids[0]) : ""; look(art);
+    t.appendChild(art);
+    let pb;
+    if (ed) { pb = el("input", "bl-pts"); pb.type = "number"; pb.min = "0"; pb.value = String(v.pts); pb.setAttribute("aria-label", "Puntos de " + v.name);
+      pb.addEventListener("input", () => { const x = Math.max(0, Math.floor(Number(pb.value))); if (!isNaN(x)) { v.pts = x; touch(); paintTotals(); } }); }
+    else pb = el("span", "bl-pts", String(v.pts));
+    t.appendChild(pb);
+    if (ed) { const x = el("button", "bl-x", "✕"); x.type = "button"; x.title = "Sacar de la lista"; x.setAttribute("aria-label", "Sacar " + v.name);
+      x.addEventListener("click", () => { cur.cards.delete(n); touch(); drawTable(); paintTotals(); }); t.appendChild(x); }
+    const m = el("select", "bl-max"); m.setAttribute("aria-label", "Copias máximas de " + v.name);
+    [[3, "3 copias"], [2, "2 copias"], [1, "1 copia"], [0, "Prohibida"]].forEach(([x, tx]) => { const o = el("option", null, tx); o.value = String(x); m.appendChild(o); });
+    m.value = String(v.max); m.disabled = !ed; m.addEventListener("change", () => { v.max = Number(m.value); touch(); t.classList.toggle("banned", v.max === 0); });
+    t.appendChild(m);
+    return t;
+  }
+
   function drawTable() {
     const tb = $("#bl-table"), pg = $("#bl-pager"); if (!tb) return;
     tb.textContent = ""; pg.textContent = "";
     const k = norm(filter), ed = editable();
     let arr = Array.from(cur.cards.entries()).filter(([n]) => !k || n.includes(k));
     arr.sort((a, b) => sort === "name" ? a[1].name.localeCompare(b[1].name) : b[1].pts - a[1].pts || a[1].name.localeCompare(b[1].name));
-    const pages = Math.max(1, Math.ceil(arr.length / PAGE)); page = Math.min(page, pages - 1);
+    const per = view === "cards" ? PAGE_CARDS : PAGE;
+    tb.className = "bl-table" + (view === "cards" ? " grid" : "");
+    const pages = Math.max(1, Math.ceil(arr.length / per)); page = Math.min(page, pages - 1);
     if (!arr.length) tb.appendChild(el("p", "note", cur.cards.size ? "Ninguna carta coincide." : "La lista está vacía. Agregá cartas arriba o tocá «Traer los puntos de Genesys»."));
-    arr.slice(page * PAGE, page * PAGE + PAGE).forEach(([n, v]) => {
+    const look = lazyImages();
+    arr.slice(page * per, page * per + per).forEach(([n, v]) => {
+      if (view === "cards") { tb.appendChild(cardTile(n, v, ed, look)); return; }
       const r = el("div", "bl-row");
       r.appendChild(el("b", null, v.name));
       const p = numInput(v.pts, 0, 9999, (x) => { v.pts = x; paintTotals(); }); p.disabled = !ed; p.setAttribute("aria-label", "Puntos de " + v.name); r.appendChild(p);

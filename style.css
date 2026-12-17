@@ -525,3 +525,20 @@ nav button[data-view=admin] { display: none; }
 .bl-add input[type=search], .bl-tools input[type=search] { width: 100%; min-width: 0; font: inherit; color: var(--fg); background: var(--surface-2); border: 1px solid var(--line); border-radius: 3px; padding: 10px 12px; }
 .bl-tools select { width: auto; flex: 0 0 auto; }
 .bl-tools input[type=search] { flex: 1 1 240px; width: auto; }
+
+.bl-table.grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px 10px; }
+.bl-card { position: relative; display: grid; gap: 5px; }
+.bl-art { position: relative; aspect-ratio: 59 / 86; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; }
+.bl-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bl-art .bl-nm { position: absolute; inset: 0; display: grid; place-items: center; padding: 8px; text-align: center; font-size: .75rem; color: var(--muted); }
+.bl-art.has .bl-nm { display: none; }
+.bl-card.banned .bl-art { filter: grayscale(.85) brightness(.6); }
+.bl-card.banned .bl-art::after { content: "PROHIBIDA"; position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-weight: 800; font-size: .72rem; letter-spacing: .08em; color: #fff; background: rgba(160, 20, 30, .85); padding: 3px 0; }
+.bl-pts { position: absolute; top: -6px; left: -6px; z-index: 2; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: #c0262c; color: #fff; border: 2px solid #f2d6d6; box-shadow: 0 2px 6px rgba(0, 0, 0, .55); font-weight: 800; font-size: .95rem; padding: 0; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+input.bl-pts { width: 36px; min-width: 0; border-radius: 50%; }
+input.bl-pts::-webkit-outer-spin-button, input.bl-pts::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input.bl-pts:focus { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.bl-x { position: absolute; top: 3px; right: 3px; z-index: 2; width: 24px; height: 24px; padding: 0; border-radius: 50%; line-height: 1; background: rgba(5, 15, 30, .8); border: 1px solid var(--line); color: #fff; opacity: 0; transition: opacity .12s; }
+.bl-card:hover .bl-x, .bl-x:focus-visible { opacity: 1; }
+@media (hover: none) { .bl-x { opacity: 1; } }
+select.bl-max { width: 100%; padding: 4px 6px; font-size: .78rem; }

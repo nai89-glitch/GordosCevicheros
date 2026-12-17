@@ -5,7 +5,7 @@ const empty = () => ({ id: null, owner: null, name: "Mazo nuevo", format: "tcg",
 
 let H, sb, $, el;
 let deck = empty(), decks = [], lists = [], points = null, page = 0, target = "main", hand = [], rest = [];
-let all = [], allAt = 0, loading = null, sortDir = 1;
+let all = [], allAt = 0, loading = null, sortDir = 1, infoMap = null, infoFor = null;
 const cards = new Map();        // id -> datos de la carta
 const pts = new Map();          // id -> puntos Genesys segun la base
 
@@ -682,7 +682,10 @@ export function initBuilder(helpers) {
         hit.sort((a, b) => (H.norm(b.n).startsWith(k) ? 1 : 0) - (H.norm(a.n).startsWith(k) ? 1 : 0) || a.n.length - b.n.length);
         return hit.slice(0, n || 10).map((x) => ({ name: x.n, type: x.t, id: x.i[0] }));
       },
-      info(name) { const k = H.norm(name); const x = all.find((y) => H.norm(y.n) === k); return x ? { name: x.n, type: x.t, ids: x.i } : null; },
+      info(name) {
+        if (infoFor !== all) { infoMap = new Map(all.map((y) => [H.norm(y.n), y])); infoFor = all; }
+        const x = infoMap.get(H.norm(name)); return x ? { name: x.n, type: x.t, ids: x.i } : null;
+      },
       official() {
         const out = new Map(), byNorm = new Map(all.map((x) => [H.norm(x.n), x.n]));
         if (points) Object.keys(points.rules.cards).forEach((n) => out.set(n, { name: byNorm.get(n) || n, pts: points.rules.cards[n] }));
