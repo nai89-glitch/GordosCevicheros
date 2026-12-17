@@ -5,7 +5,7 @@ const empty = () => ({ id: null, owner: null, name: "Mazo nuevo", format: "tcg",
 
 let H, sb, $, el;
 let deck = empty(), decks = [], lists = [], points = null, page = 0, target = "main", hand = [], rest = [];
-let all = [], allAt = 0, loading = null, sortDir = 1, infoMap = null, infoFor = null;
+let all = [], allAt = 0, loading = null, sortDir = 1, infoMap = null, infoFor = null, idMap = null, idFor = null;
 const cards = new Map();        // id -> datos de la carta
 const pts = new Map();          // id -> puntos Genesys segun la base
 
@@ -528,9 +528,12 @@ function openList(l) {
   listFields(); $("#listDlg").showModal();
 }
 /* Archivo de lista de Omega / EDOPro (.lflist.conf): "numero cantidad --nombre". */
+/* Un archivo con puntos (codigo copias puntos) no es una lista de limitadas: se pasa a la seccion Banlist. */
+const hasPoints = (text) => /^\$points_limit/m.test(text) || /^\d+\s+\d+\s+\d+\s*(#|--|$)/m.test(text);
 async function importLflist(file) {
-  const found = [];
-  for (const line of (await file.text()).split(/\r?\n/)) {
+  const found = [], text = await file.text();
+  if (hasPoints(text) && H.importBanlist) { $("#listDlg").close(); H.importBanlist(text, file.name); return; }
+  for (const line of text.split(/\r?\n/)) {
     if (line.startsWith("!") && found.length) break;      // solo la primera lista del archivo
     const m = line.match(/^(\d+)\s+(-?\d+)/);
     if (m) found.push([Number(m[1]), Math.max(0, Number(m[2]))]);
@@ -695,6 +698,7 @@ export function initBuilder(helpers) {
         }
         return out;
       },
+      byId(id) { if (idFor !== all) { idMap = new Map(); all.forEach((x) => x.i.forEach((i) => idMap.set(i, x.n))); idFor = all; } return idMap.get(id) || null; },
       special(kind) { return all.filter((x) => (kind === "link" ? /Link/i : /Pendulum/i).test(x.t)).map((x) => ({ name: x.n, ids: x.i })); },
       async use(id) {
         await refresh();

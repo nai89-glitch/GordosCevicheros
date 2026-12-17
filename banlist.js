@@ -71,6 +71,28 @@ export function initBanlist(ctx) {
     return ["# " + cur.name, "# Tope: " + cur.cap + " puntos · Link: " + cur.defLink + " · Pendulum: " + cur.defPend].concat(arr.map((v) => v.name + " = " + v.pts + (v.max < 3 ? " (máx. " + v.max + ")" : ""))).join("\n") + "\n";
   }
 
+  /* ---------- importar un .lflist.conf (con o sin puntos) ---------- */
+  async function importText(text, fileName) {
+    try { await lab().ready(); } catch (e) { draw(); status("No se pudo bajar la base de cartas.", "err"); return; }
+    let cap = 0, title = "", ok = 0, withPts = 0; const miss = new Set(), next = new Map(cur.cards);
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      let m;
+      if ((m = line.match(/^\$points_limit\s+(\d+)/i))) { cap = Number(m[1]); continue; }
+      if (line.startsWith("!")) { if (title) break; title = line.slice(1).trim(); continue; }
+      if (!(m = line.match(/^(\d+)\s+(-?\d+)(?:\s+(\d+))?/))) continue;
+      const name = lab().byId(Number(m[1])); if (!name) { miss.add(m[1]); continue; }
+      const k = norm(name), old = next.get(k), max = Math.max(0, Math.min(3, Number(m[2])));
+      if (m[3] !== undefined) { next.set(k, { name: name, pts: Number(m[3]), max: max }); withPts++; }
+      else next.set(k, { name: name, pts: old ? old.pts : 0, max: max });
+      ok++;
+    }
+    cur.cards = next; if (cap) cur.cap = cap;
+    if (title && (!cur.id) && /^Mi banlist/.test(cur.name)) cur.name = title;
+    touch(); page = 0; filter = ""; draw();
+    status("Importé " + ok + " líneas (" + withPts + " con puntos) de " + (fileName || "el archivo") + "." + (miss.size ? " No reconocí " + miss.size + " códigos." : "") + " Revisá y guardá.", miss.size && !ok ? "err" : "ok");
+  }
+
   /* ---------- guardar ---------- */
   function status(t, kind) { const s = $("#bl-status"); if (s) { s.textContent = t || ""; s.className = "status" + (kind ? " " + kind : ""); } }
   async function save(asCopy) {
@@ -184,6 +206,9 @@ export function initBanlist(ctx) {
         touch(); page = 0; filter = ""; draw(); status("Listo: " + off.size + " cartas con los puntos de Genesys. Ahora cambiá lo que quieras.", "ok");
       });
       tools.appendChild(gen);
+      const fl = el("label", "small filebtn", "Importar archivo…"); const fin = el("input"); fin.type = "file"; fin.accept = ".conf,.txt,.lflist"; fin.hidden = true;
+      fin.addEventListener("change", async () => { const f = fin.files[0]; if (f) await importText(await f.text(), f.name); fin.value = ""; });
+      fl.appendChild(fin); tools.appendChild(fl);
       const clr = el("button", "small", "Vaciar la lista"); clr.type = "button";
       clr.addEventListener("click", () => { if (!cur.cards.size) return; if (!window.confirm("¿Sacar todas las cartas de la lista?")) return; cur.cards = new Map(); touch(); draw(); });
       tools.appendChild(clr);
@@ -326,6 +351,7 @@ export function initBanlist(ctx) {
       if (id) { const l = rows.find((x) => x.id === id); if (l) { cur = fromRow(l); dirty = false; page = 0; filter = ""; } }
       draw();
     },
-    load: load
+    load: load,
+    async importFile(text, fileName) { await load(); if (!cur || dirty || cur.id) cur = blank(); await importText(text, fileName); }
   };
 }

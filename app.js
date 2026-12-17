@@ -1825,7 +1825,7 @@ const tiers = sb ? initTiers({ can: (p) => can(p), sb: sb, $: $, el: el, clean: 
 const admin = sb ? initAdmin({ sb: sb, $: $, el: el, me: () => me, profileName: profileName, face: (id, n) => faceOf(id, n), reload: load }) : null;
 const can = (perm) => !admin || admin.can(perm);
 const logros = sb ? initLogros({ sb: sb, $: $, el: el, clean: clean, key: key, norm: norm, me: () => me, profiles: () => profiles, duels: () => duels, cups: () => torneos.results(), banner: banner, reload: load }) : null;
-const builder = sb ? initBuilder({ openBanlist: (id) => { document.querySelector("nav button[data-view=banlist]").click(); if (banlist) banlist.open(id); }, sb: sb, $: $, el: el, norm: norm, clean: clean, cardImage: cardImage, parseDeck: parseDeck, profileName: profileName, me: () => me }) : null;
+const builder = sb ? initBuilder({ importBanlist: async (text, name) => { document.querySelector("nav button[data-view=banlist]").click(); if (banlist) await banlist.importFile(text, name); }, openBanlist: (id) => { document.querySelector("nav button[data-view=banlist]").click(); if (banlist) banlist.open(id); }, sb: sb, $: $, el: el, norm: norm, clean: clean, cardImage: cardImage, parseDeck: parseDeck, profileName: profileName, me: () => me }) : null;
 document.querySelector("nav button[data-view=builder]").addEventListener("click", () => { if (builder) builder.open(); });
 const banlist = sb && builder ? initBanlist({ sb: sb, $: $, el: el, norm: norm, clean: clean, can: (p) => can(p), me: () => me, profileName: profileName, lab: () => builder.lab, image: (id) => cardImage(id),
   goBuilder: async (id) => { document.querySelector("nav button[data-view=builder]").click(); await builder.open(); await builder.lab.use(id); window.scrollTo(0, 0); } }) : null;

@@ -542,3 +542,5 @@ input.bl-pts:focus { outline: 2px solid var(--accent-text); outline-offset: 1px;
 .bl-card:hover .bl-x, .bl-x:focus-visible { opacity: 1; }
 @media (hover: none) { .bl-x { opacity: 1; } }
 select.bl-max { width: 100%; padding: 4px 6px; font-size: .78rem; }
+label.filebtn { display: inline-block; cursor: pointer; padding: 5px 10px; font-size: .8rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: 3px; color: var(--fg); }
+label.filebtn:hover { background: var(--surface); }
