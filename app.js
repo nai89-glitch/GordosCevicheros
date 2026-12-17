@@ -1725,10 +1725,20 @@ function playerItems(input) {
   return items.filter((it) => !taken.has(it.uid || "n:" + key(it.name)));
 }
 
-function deckItems() {
-  const used = Array.from(compute().decks.values()).sort((a, b) => b.n - a.n).map((d) => ({ name: d.name, hint: "ya usado" }));
-  const seen = new Set(used.map((d) => norm(d.name)));
-  return used.concat(archetypes.filter((n) => !seen.has(norm(n))).map((n) => ({ name: n, hint: "" })));
+function deckItems(input) {
+  const st = compute();
+  const m = input && /^([ab][123])d$/.exec(input.id);
+  let mine = [];
+  if (m) {
+    const pi = $("#" + m[1]);
+    const uid = pi.dataset.uid || resolveUser(pi.value);
+    const p = st.people.get(uid ? "u:" + uid : "n:" + key(pi.value));
+    if (p) mine = Array.from(p.decks.values()).sort((x, y) => y.n - x.n).map((d) => ({ name: d.name, hint: "usado " + d.n + (d.n === 1 ? " vez" : " veces") }));
+  }
+  const seen = new Set(mine.map((d) => norm(d.name)));
+  const used = Array.from(st.decks.values()).sort((x, y) => y.n - x.n).filter((d) => !seen.has(norm(d.name))).map((d) => ({ name: d.name, hint: "ya usado" }));
+  used.forEach((d) => seen.add(norm(d.name)));
+  return mine.concat(used, archetypes.filter((n) => !seen.has(norm(n))).map((n) => ({ name: n, hint: "" })));
 }
 
 function combo(input, isDeck, source) {
@@ -1751,7 +1761,7 @@ function combo(input, isDeck, source) {
     close(); syncLabels();
   }
   function open() {
-    const all = source ? source() : isDeck ? deckItems() : playerItems(input);
+    const all = source ? source() : isDeck ? deckItems(input) : playerItems(input);
     shown = search(all, query).slice(0, 40);
     const typed = clean(query);
     if (typed && !all.some((it) => norm(it.name) === norm(typed))) {
