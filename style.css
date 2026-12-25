@@ -554,3 +554,9 @@ label.filebtn:hover { background: var(--surface); }
 .dk-card i.bn { position: absolute; top: 2px; left: 2px; right: auto; bottom: auto; z-index: 2; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 11px; display: grid; place-items: center; background: #c0262c; color: #fff; border: 2px solid #f2d6d6; font: 800 .72rem/1 var(--font-body, inherit); font-style: normal; box-shadow: 0 2px 5px rgba(0,0,0,.5); }
 .dk-card i.bn.no { background: #4a0f14; border-color: #ff6b6b; }
 .dformat { font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-text); }
+
+.linkgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.linkcard { display: flex; flex-direction: column; gap: 4px; padding: 14px; background: var(--surface); border: 1px solid var(--border, rgba(255,255,255,.12)); border-radius: 6px; color: var(--fg); text-decoration: none; }
+.linkcard:hover { border-color: var(--accent-text); }
+.linkcard .lt { font-family: var(--font-display); font-size: 1.1rem; letter-spacing: .05em; text-transform: uppercase; color: var(--accent-text); }
+.linkcard .ld { color: var(--muted); font-size: .9rem; }
