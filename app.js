@@ -731,16 +731,24 @@ async function fetchCards(ids) {
   });
 }
 /* Cada carta se baja una sola vez y queda guardada en el bucket "cartas". */
-async function cardImage(id) {
+let artActive = 0; const artWait = [], artPending = new Map();
+async function artSlot() { if (artActive < 3) { artActive++; return; } await new Promise((go) => artWait.push(go)); }
+function artFree() { const next = artWait.shift(); if (next) next(); else artActive--; }
+function cardImage(id) {
   const key2 = "c" + id;
-  if (art.has(key2)) return art.get(key2);
-  let url = "";
-  try {
-    if (await exists(artUrl(key2))) url = artUrl(key2);
-    else url = await fetchArt(id, "cards_small", key2);
-  } catch (e) { console.warn("Sin imagen de la carta " + id, e); }
-  art.set(key2, url);
-  return url;
+  if (art.has(key2)) return Promise.resolve(art.get(key2));
+  if (artPending.has(key2)) return artPending.get(key2);
+  const p = (async () => {
+    let url = "";
+    try {
+      if (await exists(artUrl(key2))) url = artUrl(key2);
+      else { await artSlot(); try { url = await fetchArt(id, "cards_small", key2); } finally { artFree(); } }
+    } catch (e) { console.warn("Sin imagen de la carta " + id, e); }
+    art.set(key2, url); artPending.delete(key2);
+    return url;
+  })();
+  artPending.set(key2, p);
+  return p;
 }
 
 let dkPlayer = null, dkDraw = 0, dkDecks = [];
