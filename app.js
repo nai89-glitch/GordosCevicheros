@@ -1210,6 +1210,7 @@ function renderUploaded() {
     });
     box.appendChild(more);
   }
+}
   box.appendChild(grid);
 }
 $("#allClose").addEventListener("click", () => $("#allDecksDlg").close());
