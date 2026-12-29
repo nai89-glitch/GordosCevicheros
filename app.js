@@ -1184,17 +1184,31 @@ function renderUploaded() {
   const list = uploaded.filter((d) => d.owner === owner);
   if (!list.length) { box.appendChild(el("p", "note", mine ? "Todavía no subiste mazos." : "Todavía no subió mazos.")); return; }
   const grid = el("div", "mydecks");
-  list.forEach((d) => {
+    const SHOWN = 5;
+  const tile = (d, inDialog) => {
     const item = el("div", "mydeck");
     const cover = el("button", "cover"); cover.type = "button"; cover.setAttribute("aria-label", "Abrir el mazo " + d.name);
-    cover.addEventListener("click", () => openMyDeck(d));
+    cover.addEventListener("click", () => { if (inDialog) $("#allDecksDlg").close(); openMyDeck(d); });
     const first = d.cards.cover || d.cards.extra[0] || d.cards.main[0];
     cover.appendChild(el("span", "tname", d.name));
     if (first) coverArt(first, cover);
-        item.appendChild(cover);
-    item.appendChild(el("div", "dformat", fmtName(d.format)));
-    grid.appendChild(item);
-  });
+    item.appendChild(cover);
+    if (typeof fmtName === "function") item.appendChild(el("div", "dformat", fmtName(d.format)));
+    return item;
+  };
+  const grid = el("div", "mydecks");
+  list.slice(0, SHOWN).forEach((d) => grid.appendChild(tile(d, false)));
+  box.appendChild(grid);
+  if (list.length > SHOWN) {
+    const more = el("button", "small", "Ver todos los mazos (" + list.length + ")"); more.type = "button";
+    more.addEventListener("click", () => {
+      const all = el("div", "mydecks");
+      list.forEach((d) => all.appendChild(tile(d, true)));
+      $("#allDecksBox").replaceChildren(all);
+      $("#allDecksDlg").showModal();
+    });
+    box.appendChild(more);
+  }
   box.appendChild(grid);
 }
 /* ---------- ventana de un mazo subido: opciones, edicion y orden de las cartas ---------- */
