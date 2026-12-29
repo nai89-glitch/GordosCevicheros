@@ -1211,6 +1211,7 @@ function renderUploaded() {
   }
   box.appendChild(grid);
 }
+$("#allClose").addEventListener("click", () => $("#allDecksDlg").close());
 /* ---------- ventana de un mazo subido: opciones, edicion y orden de las cartas ---------- */
 let md = null;   // { deck, name, cards, cover, edit, dirty, sel, turn }
 const MD_ZONES = [["main", "Main", 60], ["extra", "Extra", 15], ["side", "Side", 15]];
