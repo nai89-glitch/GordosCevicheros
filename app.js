@@ -1192,8 +1192,6 @@ function renderUploaded() {
     cover.appendChild(el("span", "tname", d.name));
     if (first) coverArt(first, cover);
     item.appendChild(cover);
-     }
-}
     if (typeof fmtName === "function") item.appendChild(el("div", "dformat", fmtName(d.format)));
     return item;
   };
@@ -1210,8 +1208,6 @@ function renderUploaded() {
     });
     box.appendChild(more);
   }
-}
-  box.appendChild(grid);
 }
 $("#allClose").addEventListener("click", () => $("#allDecksDlg").close());
 /* ---------- ventana de un mazo subido: opciones, edicion y orden de las cartas ---------- */
