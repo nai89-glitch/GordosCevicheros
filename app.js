@@ -1183,7 +1183,6 @@ function renderUploaded() {
   if (!owner) return;
   const list = uploaded.filter((d) => d.owner === owner);
   if (!list.length) { box.appendChild(el("p", "note", mine ? "Todavía no subiste mazos." : "Todavía no subió mazos.")); return; }
-  const grid = el("div", "mydecks");
     const SHOWN = 5;
   const tile = (d, inDialog) => {
     const item = el("div", "mydeck");
@@ -1193,6 +1192,8 @@ function renderUploaded() {
     cover.appendChild(el("span", "tname", d.name));
     if (first) coverArt(first, cover);
     item.appendChild(cover);
+     }
+}
     if (typeof fmtName === "function") item.appendChild(el("div", "dformat", fmtName(d.format)));
     return item;
   };
