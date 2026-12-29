@@ -560,5 +560,6 @@ label.filebtn:hover { background: var(--surface); }
 .linkcard:hover { border-color: var(--accent-text); }
 .linkcard .lt { font-family: var(--font-display); font-size: 1.1rem; letter-spacing: .05em; text-transform: uppercase; color: var(--accent-text); }
 .linkcard .ld { color: var(--muted); font-size: .9rem; }
+
 #allDecksDlg { width: min(1100px, calc(100% - 24px)); }
 #p-saved > button.small { margin-top: 16px; }
