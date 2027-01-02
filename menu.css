@@ -1,0 +1,14 @@
+/* ---------- Menu de arriba con submenus que se abren al pasar el mouse ---------- */
+nav { overflow: visible; }
+.nv { position: relative; display: flex; }
+.nv > .sub { display: none; position: absolute; top: 100%; left: 0; min-width: 100%; z-index: 40; flex-direction: column; background: #00101f; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; box-shadow: 0 12px 24px rgba(0, 0, 0, .5); }
+.nv:hover > .sub, .nv:has(:focus-visible) > .sub { display: flex; }
+.nv > .sub button { text-align: left; white-space: nowrap; border-bottom: 0; padding: 11px 18px; }
+.nv > .sub button[aria-current="page"] { color: var(--accent-text); }
+/* el padre se marca cuando estas parado en una de sus paginas */
+.nv:has(.sub [aria-current="page"]) > button { color: var(--fg); border-bottom-color: var(--accent-text); }
+.nv > button::after { content: "▾"; margin-left: 5px; font-size: .7em; opacity: .55; }
+/* sin permiso para crear duelos: Torneos e Historial pasan a estar sueltos en la barra */
+body.no-duels .nv-duel, body.no-duels .nv-duel > .sub { display: contents; }
+body.no-duels .nv-duel > .sub { position: static; }
+@media (max-width: 700px) { nav { flex-wrap: wrap; justify-content: center; } }
