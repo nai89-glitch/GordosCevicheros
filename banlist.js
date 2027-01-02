@@ -7,8 +7,10 @@ export function initBanlist(ctx) {
   let rows = [], cur = null, dirty = false, filter = "", sort = "pts", page = 0, busy = false, view = "cards";
   try { view = localStorage.getItem("gc-bl-vista") === "list" ? "list" : "cards"; } catch (e) {}
   const PAGE_CARDS = 30;
+  // Estilos del pool de cartas: se cargan solos, no hace falta tocar el index.html.
+  if (!document.querySelector('link[href^="pool.css"]')) { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "pool.css?v=1"; document.head.appendChild(l); }
 
-  const blank = () => ({ id: null, owner: null, name: "Mi banlist", cap: 100, min: 40, defLink: 0, defPend: 0, cards: new Map(), editor: null, edited: null });
+  const blank = () => ({ id: null, owner: null, name: "Mi banlist", cap: 100, min: 40, defLink: 0, defPend: 0, pool: { date: "", region: "tcg", sets: [] }, cards: new Map(), editor: null, edited: null });
   const lab = () => ctx.lab();
   const mine = (l) => !!(l && ctx.me() && l.owner === ctx.me().id);
   const editable = () => ctx.can("banlists") && (!cur.id || mine(cur));
@@ -20,12 +22,13 @@ export function initBanlist(ctx) {
       const nm = Object.keys(names).find((x) => norm(x) === n) || n;
       m.set(n, { name: nm, pts: Number(r.cards[n]) || 0, max: (r.max || {})[n] === undefined ? 3 : r.max[n] });
     });
-    return { id: l.id, owner: l.owner, name: l.name, cap: r.cap || 100, min: r.min || 40, defLink: r.defLink || 0, defPend: r.defPend || 0, cards: m, editor: r.editor || null, edited: r.edited || null };
+    return { id: l.id, owner: l.owner, name: l.name, cap: r.cap || 100, min: r.min || 40, defLink: r.defLink || 0, defPend: r.defPend || 0, pool: { date: (r.pool && r.pool.date) || "", region: r.pool && r.pool.region === "ocg" ? "ocg" : "tcg", sets: (r.pool && r.pool.sets) || [] }, cards: m, editor: r.editor || null, edited: r.edited || null };
   }
+  const poolOn = () => !!(cur.pool && (cur.pool.date || cur.pool.sets.length));
   function toRules() {
     const cards = {}, names = {}, max = {};
     cur.cards.forEach((v, k) => { cards[k] = v.pts; names[v.name] = v.pts; if (v.max < 3) max[k] = v.max; });
-    return { mode: "points", min: cur.min, cap: cur.cap, defLink: cur.defLink, defPend: cur.defPend, cards: cards, names: names, max: max,
+    return { mode: "points", min: cur.min, cap: cur.cap, defLink: cur.defLink, defPend: cur.defPend, cards: cards, names: names, max: max, pool: poolOn() ? { date: cur.pool.date, region: cur.pool.region, sets: cur.pool.sets } : undefined,
       editor: ctx.me() ? ctx.me().id : null, edited: new Date().toISOString() };
   }
 
@@ -120,6 +123,69 @@ export function initBanlist(ctx) {
   }
   function field(label, node) { const l = el("label", "f", label); l.appendChild(node); return l; }
 
+
+  /* ---------- pool de cartas: solo cartas hasta una fecha y/o de ciertos sets ---------- */
+  function poolBlock(ed) {
+    const det = el("details", "bar bl-pool"); det.open = poolOn();
+    det.appendChild(el("summary", null, "Pool de cartas" + (poolOn() ? " (activo)" : "")));
+    const body = el("div", "bl-poolbody"); det.appendChild(body);
+    const count = el("p", "note bl-poolcount");
+    let tc = null;
+    const recount = () => {
+      clearTimeout(tc);
+      if (!poolOn()) { count.textContent = "Sin pool: se puede usar cualquier carta."; return; }
+      count.textContent = "Contando las cartas del pool…";
+      tc = setTimeout(async () => {
+        try { const n = await lab().poolCount(cur.pool); count.textContent = "El pool tiene " + n.toLocaleString("es-UY") + " cartas. Las demás cuentan como prohibidas en el deck builder."; }
+        catch (e) { count.textContent = "No se pudo contar las cartas del pool."; }
+      }, 300);
+    };
+    body.appendChild(el("p", "note", "Las cartas que queden fuera del pool se marcan como prohibidas al armar un mazo con esta lista. Si ponés fecha y sets, la carta tiene que cumplir las dos cosas."));
+    const row = el("div", "bl-set");
+    const date = el("input"); date.type = "date"; date.value = cur.pool.date; date.disabled = !ed;
+    date.addEventListener("input", () => { cur.pool.date = date.value; touch(); recount(); });
+    row.appendChild(field("Solo cartas que salieron hasta", date));
+    const reg = el("select"); reg.innerHTML = '<option value="tcg">Fecha del TCG</option><option value="ocg">Fecha del OCG</option>'; reg.value = cur.pool.region; reg.disabled = !ed;
+    reg.addEventListener("change", () => { cur.pool.region = reg.value; touch(); recount(); });
+    row.appendChild(field("Según", reg));
+    body.appendChild(row);
+
+    const chips = el("div", "bl-chips");
+    const paintChips = () => {
+      chips.textContent = "";
+      cur.pool.sets.forEach((s) => {
+        const c = el("span", "bl-chip", s);
+        if (ed) { const x = el("button", null, "✕"); x.type = "button"; x.setAttribute("aria-label", "Sacar " + s); x.addEventListener("click", () => { cur.pool.sets = cur.pool.sets.filter((y) => y !== s); touch(); paintChips(); recount(); }); c.appendChild(x); }
+        chips.appendChild(c);
+      });
+      if (!cur.pool.sets.length) chips.appendChild(el("span", "note", "Ningún set elegido: valen los de todos los sets."));
+    };
+    if (ed) {
+      const box = el("div", "bl-add"), inp = el("input"), res = el("div", "bl-res"); res.hidden = true;
+      inp.type = "search"; inp.placeholder = "Agregar un set o paquete (nombre en inglés)…"; inp.autocomplete = "off";
+      box.appendChild(inp); box.appendChild(res); body.appendChild(box);
+      let all = null;
+      const show = async () => {
+        const k = norm(inp.value); res.textContent = "";
+        if (k.length < 2) { res.hidden = true; return; }
+        try { if (!all) all = await lab().sets(); } catch (e) { res.hidden = false; res.appendChild(el("p", "note", "No se pudo bajar la lista de sets.")); return; }
+        const hit = all.filter((s) => norm(s.name).includes(k) && !cur.pool.sets.includes(s.name)).slice(0, 8);
+        res.hidden = false;
+        if (!hit.length) { res.appendChild(el("p", "note", "No encontré ese set.")); return; }
+        hit.forEach((s) => {
+          const b = el("button", null, s.name + (s.date ? "  ·  " + s.date.slice(0, 7) : "")); b.type = "button";
+          b.addEventListener("click", () => { cur.pool.sets.push(s.name); touch(); inp.value = ""; res.hidden = true; paintChips(); recount(); });
+          res.appendChild(b);
+        });
+      };
+      let t = null; inp.addEventListener("input", () => { clearTimeout(t); t = setTimeout(show, 250); });
+    }
+    body.appendChild(chips); paintChips();
+    if (ed && poolOn()) { const clear = el("button", "small", "Quitar el pool"); clear.type = "button"; clear.addEventListener("click", () => { cur.pool = { date: "", region: "tcg", sets: [] }; touch(); draw(); }); body.appendChild(clear); }
+    body.appendChild(count); recount();
+    return det;
+  }
+
   function draw() {
     const box = $("#bl-root"); if (!box) return;
     box.textContent = "";
@@ -166,6 +232,7 @@ export function initBanlist(ctx) {
     const dp = numInput(cur.defPend, 0, 99, (n) => { cur.defPend = n; }); dp.disabled = !ed; set.appendChild(field("Puntos de cada Péndulo", dp));
     box.appendChild(set);
     box.appendChild(el("p", "note", "Los Link y Péndulo valen esos puntos salvo que les pongas puntos propios abajo (0 = gratis). Una carta que no está en la lista vale 0."));
+    box.appendChild(poolBlock(ed));
 
     if (ed) {
       // agregar una carta

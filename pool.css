@@ -1,0 +1,10 @@
+/* ---------- Pool de cartas de una banlist ---------- */
+.bl-pool { margin: 12px 0; }
+.bl-poolbody { display: grid; gap: 10px; padding-top: 8px; }
+.bl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.bl-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-size: .9rem; }
+.bl-chip button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 6px; min-height: 0; }
+.bl-chip button:hover { color: var(--loss); }
+.bl-res button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 0; padding: 9px 12px; color: var(--fg); cursor: pointer; }
+.bl-res button:hover { background: var(--surface-2); }
+.bl-poolcount { margin: 0; }

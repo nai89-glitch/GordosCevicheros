@@ -25,7 +25,7 @@ function pack(c) {
 }
 function register(x) {
   const info = { name: x.n, type: x.t, desc: x.d, extra: /Fusion|Synchro|XYZ|Link/i.test(x.t), noGenesys: /Link|Pendulum/i.test(x.t), ban: x.b,
-    attribute: x.a, race: x.r, level: x.l, atk: x.atk, def: x.def, link: x.k, date: x.td, price: x.p, arch: x.ar };
+    attribute: x.a, race: x.r, level: x.l, atk: x.atk, def: x.def, link: x.k, date: x.td, odate: x.od, price: x.p, arch: x.ar };
   x.i.forEach((id) => { cards.set(id, info); if (x.g !== undefined && x.g !== null) pts.set(id, Number(x.g)); });
 }
 async function api(params) {
@@ -101,11 +101,35 @@ function rule(fmt) {
   if (fmt === "trinity") return { mode: "trinity", min: 30, cards: {} };
   return { mode: "limits", min: 40, cards: {} };
 }
+/* ---------- pool de cartas de una lista (fecha de salida y/o sets) ---------- */
+const setCards = new Map();   // nombre del set -> Set con los nombres (normalizados) de sus cartas
+async function loadSet(name) {
+  if (setCards.has(name)) return setCards.get(name);
+  const key = "set:" + name, saved = await idb("readonly", (s) => s.get(key));
+  if (saved && Date.now() - saved.at < 6048e5) { setCards.set(name, new Set(saved.names)); return setCards.get(name); }
+  const res = await api({ cardset: name });
+  const names = res.data.map((c) => H.norm(c.name));
+  setCards.set(name, new Set(names));
+  await idb("readwrite", (s) => s.put({ at: Date.now(), names: names }, key));
+  return setCards.get(name);
+}
+/* Baja, de a uno, los sets que usan las listas (la primera vez; despues quedan guardados). */
+async function loadPool(pool) { for (const s of (pool && pool.sets) || []) { try { await loadSet(s); } catch (e) { say("No se pudo bajar el set " + s + ".", "err"); } } }
+async function loadPools() { for (const l of lists) await loadPool(l.rules && l.rules.pool); }
+function okPool(name, date, odate, pool) {
+  if (!pool) return true;
+  if (pool.date) { const d = pool.region === "ocg" ? odate : date; if (!d || d > pool.date) return false; }
+  const sets = pool.sets || [];
+  if (sets.length && sets.every((s) => setCards.has(s))) { const n = H.norm(name); if (!sets.some((s) => setCards.get(s).has(n))) return false; }
+  return true;
+}
+function inPool(id, pool) { const c = cards.get(id); return !c || okPool(c.name, c.date, c.odate, pool); }
 const nameOf = (id) => (cards.has(id) ? cards.get(id).name : "Carta " + id);
 /* Cuantas copias como maximo, segun la lista. En trinity la marca puede ser 0, "s" (semi), "c" (co) o "u" (unbound). */
 function limitOf(id, r) {
   const c = cards.get(id);
   if (!c) return 3;
+  if (r.pool && !inPool(id, r.pool)) return 0;
   if (r.mode === "official") {
     const s = String(c.ban["ban_" + r.list] || "").toLowerCase();
     if (/forbidden|banned/.test(s)) return 0;
@@ -145,7 +169,7 @@ function check(d, fmt) {
   all.forEach((id) => { const k = nameOf(id); const e = count.get(k) || { n: 0, id: id }; e.n++; count.set(k, e); });
   count.forEach((e, name) => {
     const max = limitOf(e.id, r);
-    if (e.n > max) out.push(max === 0 ? name + " está prohibida." : name + ": máximo " + max + ".");
+    if (e.n > max) out.push(max === 0 ? name + (r.pool && !inPool(e.id, r.pool) ? " no está en el pool de cartas de esta lista." : " está prohibida.") : name + ": máximo " + max + ".");
   });
   let points = 0, info = "";
   if (r.mode === "genesys" || r.mode === "points") {
@@ -184,7 +208,7 @@ function statsLine(c) {
 }
 function statusLine(id, own) {
   const r = own || rule(), max = limitOf(id, r);
-  if (max === 0) return "Prohibida en este formato";
+  if (max === 0) return r.pool && !inPool(id, r.pool) ? "Fuera del pool de cartas de esta lista" : "Prohibida en este formato";
   const out = [];
   if (r.mode === "genesys" || r.mode === "points") out.push(pointsOf(id, r) + " puntos");
   if (max < 3) out.push("Máximo " + max);
@@ -467,6 +491,8 @@ async function refresh() {
   lists = rows.filter((l) => l.rules.mode !== "genesys-data");
   points = rows.filter((l) => l.rules.mode === "genesys-data").sort((a, b) => (a.rules.date < b.rules.date ? 1 : -1))[0] || null;
   fillSelects();
+  await loadPools();
+  fillSelects();
 }
 async function show() {
   draw();
@@ -702,6 +728,25 @@ export function initBuilder(helpers) {
       },
       async ensure() { if (!refreshedOnce) { await refresh(); refreshedOnce = true; } await loadBase(); },
       async prepare(ids) { await byIds(Array.from(new Set(ids)).filter((id) => !cards.has(id))); },
+      /* Sets del juego (para elegir el pool de una lista). */
+      async sets() {
+        let saved = await idb("readonly", (s) => s.get("sets"));
+        if (!saved || Date.now() - saved.at > 6048e5) {
+          try {
+            const r = await fetch(API.replace("cardinfo.php", "cardsets.php"));
+            if (!r.ok) throw new Error(r.status);
+            saved = { at: Date.now(), data: (await r.json()).map((s) => ({ name: s.set_name, date: s.tcg_date || "", n: s.num_of_cards || 0 })) };
+            await idb("readwrite", (s) => s.put(saved, "sets"));
+          } catch (e) { if (!saved) throw e; }
+        }
+        return saved.data;
+      },
+      /* Cuantas cartas del juego entran en un pool. */
+      async poolCount(pool) {
+        await loadBase(); await loadPool(pool);
+        return all.filter((x) => okPool(x.n, x.td, x.od, pool)).length;
+      },
+      loadPool: loadPool,
       formats() { return [["tcg", "TCG"], ["ocg", "OCG"], ["genesys", "Genesys"], ["trinity", "Trinity (sin lista)"]].concat(lists.map((l) => [l.id, l.name])); },
       evaluate(d, fmt) { return check(d, fmt); },
       badge(id, fmt) { return badgeFor(id, rule(fmt)); },
