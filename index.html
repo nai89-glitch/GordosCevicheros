@@ -6,6 +6,7 @@
 <title>Gordos Cevicheros</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap">
 <link rel="stylesheet" href="style.css?v=34">
+<link rel="stylesheet" href="goty.css?v=1">
 </head>
 <body>
 <div class="topbar">
@@ -21,6 +22,7 @@
       <button type="button" data-view="history">Historial</button>
       <button type="button" data-view="profile">Perfil</button>
       <button type="button" data-view="decks">Mazos</button>
+      <button type="button" data-view="goty">GOTY</button>
       <button type="button" data-view="links">Más</button>
       <button type="button" data-view="admin" hidden>Admin</button>
     </nav>
@@ -305,6 +307,9 @@
         </div>
       </div>
     </section>
+    <section class="view" id="view-goty" hidden>
+      <div class="panel"><h2>Gordos of the Year</h2><div id="gy-root"></div></div>
+    </section>
     <section class="view" id="view-decks" hidden>
       <div class="panel">
         <h2>Mazos</h2>
@@ -421,6 +426,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=35"></script>
+<script type="module" src="app.js?v=36"></script>
 </body>
 </html>

@@ -5,6 +5,7 @@ import { initLogros } from "./logros.js?v=1";
 import { initTiers } from "./tiers.js?v=4";
 import { initAdmin } from "./admin.js?v=1";
 import { initBanlist } from "./banlist.js?v=1";
+import { initGoty } from "./goty.js?v=1";
 
 /* ============ CONFIGURACIÓN (lo único que tenés que tocar) ============ */
 const SUPABASE_URL = "https://oskbyasvqhqvcktnuboa.supabase.co";        // Supabase > Project Settings > API > Project URL
@@ -1578,7 +1579,7 @@ function updateLists(st) {
 
 function renderAll() {
   const st = compute();
-  redrawRooms(); renderGeneral(st); renderHistory(); renderProfile(st); logros.render(st.people, profileIdent); renderUploaded(); renderDecks(st); updateLists(st); tiers.render();
+  redrawRooms(); renderGeneral(st); renderHistory(); renderProfile(st); logros.render(st.people, profileIdent); renderUploaded(); renderDecks(st); updateLists(st); tiers.render(); goty.render();
   if (me && !prefilled && !$("#a1").value) {
     const n = profileName(me.id); if (n) { $("#a1").value = n; $("#a1").dataset.uid = me.id; prefilled = true; syncLabels(); }
   }
@@ -1617,7 +1618,8 @@ async function load() {
     torneos.load(),
     logros.load(),
     tiers.load(),
-    admin.load()
+    admin.load(),
+    goty.load()
   ]);
   const err = res[0].error || res[1].error || res[2].error;
   if (err) { banner("No se pudieron leer los datos: " + err.message + ". Revisá que corriste el archivo setup.sql."); return; }
@@ -1908,6 +1910,7 @@ const tiers = sb ? initTiers({ can: (p) => can(p), sb: sb, $: $, el: el, clean: 
   decksFor: (fk) => deckStats(compute(), fk),
   formats: () => { const f = new Map(); duels.forEach((d) => f.set(key(d.format || "sin formato"), clean(d.format) || "Sin formato")); return f; } }) : null;
 const admin = sb ? initAdmin({ sb: sb, $: $, el: el, me: () => me, profileName: profileName, face: (id, n) => faceOf(id, n), reload: load }) : null;
+const goty = sb ? initGoty({ sb: sb, $: $, el: el, clean: clean, key: key, me: () => me, profiles: () => profiles, duels: () => duels, voided: () => voided, profileName: profileName, faceOf: faceOf, banner: banner, isAdmin: () => admin.isAdmin(), reload: load }) : null;
 const can = (perm) => !admin || admin.can(perm);
 const logros = sb ? initLogros({ sb: sb, $: $, el: el, clean: clean, key: key, norm: norm, me: () => me, profiles: () => profiles, duels: () => duels, cups: () => torneos.results(), banner: banner, reload: load }) : null;
 const builder = sb ? initBuilder({ importBanlist: async (text, name) => { document.querySelector("nav button[data-view=banlist]").click(); if (banlist) await banlist.importFile(text, name); }, openBanlist: (id) => { document.querySelector("nav button[data-view=banlist]").click(); if (banlist) banlist.open(id); }, sb: sb, $: $, el: el, norm: norm, clean: clean, cardImage: cardImage, parseDeck: parseDeck, profileName: profileName, me: () => me }) : null;
